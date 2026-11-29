@@ -40,6 +40,7 @@ public:
         int pollCheckMs = 30000;
         int dirChangeDebounceMs = 2000;
         int detectorRefreshMs = 30000;
+        int driveChangesMs = 60000; // how often to ask Drive what changed
     };
 
     explicit Service(Options options, QObject *parent = nullptr);
@@ -107,6 +108,7 @@ private:
                  bool useIndex, const std::shared_ptr<std::atomic<bool>> &cancel);
     void onCrawlDone(const CrawlResult &result, const QString &watchPath, bool partial);
     void checkPolls();
+    void checkDriveChanges();
     void onDirectoryChanged(const QString &dir);
     void processChangedDirs();
     void watchLocalFolders(const QStringList &folders);
@@ -142,12 +144,14 @@ private:
 
     QFileSystemWatcher m_configWatcher;
     QFileSystemWatcher m_dirWatcher;
-    QTimer m_flushTimer, m_pollTimer, m_statusTimer, m_dirDebounce, m_detectorTimer;
+    QTimer m_flushTimer, m_pollTimer, m_statusTimer, m_dirDebounce, m_detectorTimer, m_driveChangesTimer;
+    QSet<QString> m_driveChangesRunning; // remotes with a changes check in flight
     QSet<QString> m_changedDirs;
     bool m_wasIdle = true;
 
     struct Counters { qint64 made = 0, cached = 0, failed = 0, errors = 0, skipped = 0; } m_counters;
-    QHash<QString, qint64> m_madeFrom; // source → count, for files made this session
+    QHash<QString, qint64> m_madeFrom;
+    QSet<QString> m_driveRemotes; // rclone Drive remotes used so far, for status // source → count, for files made this session
 };
 
 } // namespace crow

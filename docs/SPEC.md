@@ -121,6 +121,7 @@ These defaults are starting values to tune. Watched folders can be set per folde
 
 - **Detection.** Read `/proc/self/mountinfo` for `fuse.rclone` mounts and match each one to its remote in `rclone.conf`.
 - **File IDs.** Map a local path to a Drive file ID. First try rclone itself (`rclone lsjson` includes an `ID` field for Drive remotes, as does rclone's remote-control API if the mount runs with `--rc`). Only build a custom path-to-ID lookup if that fails.
+  - *Decision (phase 1 step 4, 2026-11-29):* use the custom lookup instead. Running an `rclone` command refreshes an expired token and **rewrites `rclone.conf`**, which breaks "never write to rclone.conf"; the remote-control API needs `--rc`, which the mount doesn't use; and neither gives the thumbnail link. Listing each folder once through the Drive API gives every child's ID, modified time and `thumbnailLink` in one request, and is cached for 10 minutes.
 - **Server-side thumbnails.** Request the file's `thumbnailLink` from the Drive API. Never download the full file. Fall back to sources 3 and 4 if the API is unavailable.
 - **Change detection.** Use the Drive changes feed when signed in, otherwise poll.
 - **Mount health check.** Warn if the mount's settings will make browsing slow (no `--vfs-cache-mode`, a very short `--dir-cache-time`) and show suggested flags.

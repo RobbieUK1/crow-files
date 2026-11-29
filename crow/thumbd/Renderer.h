@@ -4,9 +4,10 @@
 // Runs on a worker thread: it may block on slow storage for as long as it
 // likes without holding up the service.
 //
-// Sources so far: 1 (valid cache entry), 3 (embedded preview or cover art,
-// from a partial read) and 4 (full decode, through omanta's
-// ThumbnailCache). Drive's own thumbnails (2) slot in ahead of 3 in step 4.
+// Sources in order: 1 (valid cache entry), 2 (Google Drive's own thumbnail,
+// for Drive files: the file itself is never read), 3 (embedded preview or
+// cover art, from a partial read) and 4 (full decode, through omanta's
+// ThumbnailCache).
 
 #include "LocationDetector.h"
 
@@ -21,6 +22,9 @@ struct RenderRequest
     LocationKind kind = LocationKind::Local;
     QList<int> buckets;        // ascending
     qint64 maxDecodeBytes = 0; // 0 = no limit
+    // Google Drive files mounted by rclone: the remote and the path inside it.
+    QString driveRemote;
+    QString drivePath;
 };
 
 struct RenderResult
@@ -38,7 +42,7 @@ struct RenderResult
     qint64 mtimeMs = -1;
     qint64 size = -1;
     QList<int> buckets; // sizes now valid in the cache
-    QString source;     // "cache", "embedded", "cover art", "decode", or a mix
+    QString source;     // "cache", "drive", "embedded", "cover art", "decode", or a mix
     QString detail;
 };
 

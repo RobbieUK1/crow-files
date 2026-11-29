@@ -1,6 +1,7 @@
 #include "Service.h"
 
 #include "CrowPaths.h"
+#include "DriveSource.h"
 #include "EmbeddedPreview.h"
 #include "ThumbnailProvider.h" // omanta's ThumbnailCache::bucketFor
 
@@ -106,6 +107,10 @@ void Service::start()
     connect(&m_dirDebounce, &QTimer::timeout, this, &Service::processChangedDirs);
     connect(&m_dirWatcher, &QFileSystemWatcher::directoryChanged, this, &Service::onDirectoryChanged);
 
+    m_driveChangesTimer.setInterval(m_options.driveChangesMs);
+    connect(&m_driveChangesTimer, &QTimer::timeout, this, &Service::checkDriveChanges);
+    m_driveChangesTimer.start();
+
     m_detectorTimer.setInterval(m_options.detectorRefreshMs);
     connect(&m_detectorTimer, &QTimer::timeout, this, &Service::refreshDetector);
     m_detectorTimer.start();
@@ -134,6 +139,7 @@ bool Service::shutdown(int ms)
     m_flushTimer.stop();
     m_pollTimer.stop();
     m_detectorTimer.stop();
+    m_driveChangesTimer.stop();
     m_dirDebounce.stop();
     m_queue.clear();
 
@@ -279,7 +285,21 @@ void Service::launch(const Job &job)
         ++m_backgroundRunning;
     m_runningPaths.insert(job.path, {});
 
-    RenderRequest request { job.path, kind, job.buckets, m_config.policy(kind).maxDecodeBytes };
+    RenderRequest request { job.path, kind, job.buckets, m_config.policy(kind).maxDecodeBytes, {}, {} };
+    if (kind == LocationKind::Drive) {
+        // rclone mounts map to a remote and a path in it; Drive's own
+        // thumbnails can then be used (GVfs Google Drive can't, yet).
+        const LocationInfo where = m_detector.classify(job.path);
+        if (!where.mountPoint.isEmpty() && !where.remote.isEmpty()
+            && job.path.startsWith(where.mountPoint + QLatin1Char('/'))) {
+            request.driveRemote = where.remote;
+            QString inside = job.path.mid(where.mountPoint.size() + 1);
+            if (!where.remotePath.isEmpty())
+                inside = where.remotePath + QLatin1Char('/') + inside;
+            request.drivePath = inside;
+            m_driveRemotes.insert(where.remote);
+        }
+    }
     const Priority priority = job.priority;
     m_pools[size_t(kind)]->start([this, request, kind, priority] {
         const RenderResult result = render(request);
@@ -457,6 +477,61 @@ void Service::checkPolls()
         const int minutes = m_config.policy(it->kind).pollMinutes;
         if (minutes > 0 && now - it->lastScan >= qint64(minutes) * 60)
             crawlWatch(watch.path, false);
+    }
+}
+
+void Service::checkDriveChanges()
+{
+    if (paused() || *m_shutdown)
+        return;
+    // Which rclone Drive remotes do the watched folders live on?
+    QHash<QString, LocationInfo> remotes;
+    for (const WatchedFolder &watch : std::as_const(m_config.watches)) {
+        const LocationInfo where = m_detector.classify(watch.path);
+        if (where.kind == LocationKind::Drive && !where.remote.isEmpty() && !where.mountPoint.isEmpty()
+            && m_config.crawls(watch, where.kind))
+            remotes.insert(where.remote, where);
+    }
+    for (auto it = remotes.cbegin(); it != remotes.cend(); ++it) {
+        const QString remote = it.key();
+        if (m_driveChangesRunning.contains(remote))
+            continue;
+        m_driveChangesRunning.insert(remote);
+        m_driveRemotes.insert(remote);
+        const LocationInfo where = it.value();
+        m_crawlPool->start([this, remote, where] {
+            QStringList folders;
+            QString error;
+            const auto status = DriveAccount::forRemote(remote)->changedFolders(&folders, &error);
+            QMetaObject::invokeMethod(this, [this, remote, where, folders, status, error] {
+                m_driveChangesRunning.remove(remote);
+                if (status != DriveAccount::Status::Ok) {
+                    if (status != DriveAccount::Status::NoAuth)
+                        qCInfo(lcThumbd).noquote() << "Drive changes check for" << remote << "failed:" << error;
+                    return;
+                }
+                for (const QString &folder : folders) {
+                    // Remote path → local path under the mount.
+                    QString rel = folder;
+                    if (!where.remotePath.isEmpty()) {
+                        if (rel != where.remotePath && !rel.startsWith(where.remotePath + QLatin1Char('/')))
+                            continue;
+                        rel = rel.mid(where.remotePath.size() + 1);
+                    }
+                    const QString local = rel.isEmpty() ? where.mountPoint : where.mountPoint + QLatin1Char('/') + rel;
+                    const WatchedFolder *watch = watchFor(local);
+                    if (!watch)
+                        continue;
+                    auto ws = m_watchState.find(watch->path);
+                    if (ws == m_watchState.end() || !m_config.crawls(*watch, ws->kind))
+                        continue;
+                    if (!ws->cancel)
+                        ws->cancel = std::make_shared<std::atomic<bool>>(false);
+                    qCInfo(lcThumbd).noquote() << "Drive says" << local << "changed";
+                    crawlFolder(local, false, watchPriority(*watch), m_config.sizes, watch->path, ws->cancel, true, true);
+                }
+            }, Qt::QueuedConnection);
+        });
     }
 }
 
@@ -719,6 +794,20 @@ QJsonObject Service::status() const
     o.insert(QStringLiteral("scanning"), crawling);
     o.insert(QStringLiteral("session"), session);
     o.insert(QStringLiteral("watches"), watches);
+    QJsonArray drives;
+    for (const QString &remote : m_driveRemotes) {
+        const DriveAccount::State st = DriveAccount::forRemote(remote)->state();
+        QJsonObject d;
+        d.insert(QStringLiteral("remote"), remote);
+        d.insert(QStringLiteral("signed_in"), st.signedIn);
+        d.insert(QStringLiteral("api_calls"), st.apiCalls);
+        d.insert(QStringLiteral("thumbnails_fetched"), st.thumbnailsFetched);
+        if (!st.lastError.isEmpty())
+            d.insert(QStringLiteral("error"), st.lastError);
+        drives.append(d);
+    }
+    if (!drives.isEmpty())
+        o.insert(QStringLiteral("google_drive"), drives);
     o.insert(QStringLiteral("config_path"), m_options.configPath);
     if (!m_configError.isEmpty())
         o.insert(QStringLiteral("config_error"), m_configError);

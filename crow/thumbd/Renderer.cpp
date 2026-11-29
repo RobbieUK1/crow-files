@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include "DriveSource.h"
 #include "EmbeddedPreview.h"
 #include "ThumbnailProvider.h" // omanta's ThumbnailCache
 
@@ -103,6 +104,58 @@ RenderResult render(const RenderRequest &request)
         return result;
     }
 
+    QStringList sources;
+    auto changedSince = [&] { return ThumbnailCache::Version::of(request.path) != version; };
+
+    // Source 2: Google Drive's own thumbnail. Nothing is read from the
+    // mount, so this is by far the cheapest for Drive files.
+    if (!request.driveRemote.isEmpty()) {
+        const auto account = DriveAccount::forRemote(request.driveRemote);
+        DriveFile file;
+        QString error;
+        DriveAccount::Status status = account->lookup(request.drivePath, &file, &error);
+        // rclone shows Drive's modified time as the file's; if they differ,
+        // our listing is out of date (or the upload isn't finished).
+        if (status == DriveAccount::Status::Ok && file.modified.isValid()
+            && qAbs(file.modified.toMSecsSinceEpoch() - version.modifiedMSecs) > 1000) {
+            account->invalidateFolderOf(request.drivePath);
+            status = account->lookup(request.drivePath, &file, &error);
+            if (status == DriveAccount::Status::Ok
+                && qAbs(file.modified.toMSecsSinceEpoch() - version.modifiedMSecs) > 1000)
+                status = DriveAccount::Status::NotFound;
+        }
+        if (status == DriveAccount::Status::Ok && file.hasThumbnail) {
+            QImage image;
+            status = account->thumbnail(file, missing.last(), &image, &error);
+            if (status == DriveAccount::Status::Ok) {
+                for (int bucket : QList<int>(missing)) {
+                    QImage scaled = image;
+                    if (scaled.width() > bucket || scaled.height() > bucket)
+                        scaled = image.scaled(bucket, bucket, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                    ThumbnailCache::store(request.path, bucket, scaled, version);
+                    result.buckets.append(bucket);
+                    missing.removeOne(bucket);
+                }
+                sources << QStringLiteral("drive");
+            }
+        }
+        if (status == DriveAccount::Status::RateLimited || status == DriveAccount::Status::Failed) {
+            // Don't download whole files because Google is busy or the
+            // network blinked: try again later.
+            result.outcome = O::Error;
+            result.detail = QStringLiteral("Google Drive: %1").arg(error);
+            return result;
+        }
+        if (missing.isEmpty()) {
+            std::sort(result.buckets.begin(), result.buckets.end());
+            result.outcome = O::Made;
+            result.source = sources.join(QStringLiteral(" + "));
+            return result;
+        }
+        // Otherwise (not signed in, not on Drive yet, no thumbnail there):
+        // fall back to reading the file.
+    }
+
     // One read of the start of the file serves both the type check and,
     // for most photos, the embedded preview: on slow storage every separate
     // open costs a round trip, often more than the bytes themselves.
@@ -131,7 +184,6 @@ RenderResult render(const RenderRequest &request)
         return result;
     }
 
-    QStringList sources;
     auto storeFrom = [&](const QImage &image, int bucket) {
         QImage scaled = image;
         if (scaled.width() > bucket || scaled.height() > bucket)
@@ -140,8 +192,6 @@ RenderResult render(const RenderRequest &request)
         result.buckets.append(bucket);
         missing.removeOne(bucket);
     };
-    auto changedSince = [&] { return ThumbnailCache::Version::of(request.path) != version; };
-
     // Source 3: previews already inside the file, read without the picture data.
     std::unique_ptr<EmbeddedPreviews> previews;
     if (isImage && EmbeddedPreviews::mayHavePreviews(mime)) {

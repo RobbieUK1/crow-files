@@ -1,6 +1,7 @@
 // crow-files: location detection, from made-up mount tables only.
 
 #include "LocationDetector.h"
+#include "RcloneMountCheck.h"
 
 #include <QTest>
 
@@ -133,6 +134,44 @@ private Q_SLOTS:
         const auto info = detector().classify(QStringLiteral("/home/me/Drive Photos/1.jpg"));
         QCOMPARE(info.mountPoint, QStringLiteral("/home/me/Drive Photos"));
         QCOMPARE(info.remotePath, QStringLiteral("eBay/Photos"));
+    }
+
+    void readsOneRemotesSettings()
+    {
+        const auto s = LocationDetector::parseRcloneSection(kRcloneConf, QStringLiteral("gdrive"));
+        QCOMPARE(s.value(QStringLiteral("type")), QStringLiteral("drive"));
+        QCOMPARE(s.value(QStringLiteral("client_id")), QStringLiteral("abc.apps.googleusercontent.com"));
+        QVERIFY(s.value(QStringLiteral("token")).startsWith(QLatin1String("{\"access_token\"")));
+        QVERIFY(!s.contains(QStringLiteral("remote"))); // that's another section's
+        QVERIFY(LocationDetector::parseRcloneSection(kRcloneConf, QStringLiteral("nope")).isEmpty());
+    }
+
+    void rcloneDurations()
+    {
+        QCOMPARE(crow::parseRcloneDuration(QStringLiteral("5m")), 300);
+        QCOMPARE(crow::parseRcloneDuration(QStringLiteral("1h30m")), 5400);
+        QCOMPARE(crow::parseRcloneDuration(QStringLiteral("45s")), 45);
+        QCOMPARE(crow::parseRcloneDuration(QStringLiteral("0")), -1);
+        QCOMPARE(crow::parseRcloneDuration(QStringLiteral("0s")), 0);
+        QCOMPARE(crow::parseRcloneDuration(QStringLiteral("soon")), -1);
+    }
+
+    void mountAdvice()
+    {
+        const QStringList good { "/usr/bin/rclone", "mount", "gdrive:", "/home/me/GoogleDrive",
+                                 "--vfs-cache-mode=full", "--vfs-cache-max-size=5G" };
+        QVERIFY(crow::adviseRcloneMount(good).warnings.isEmpty());
+
+        const QStringList bare { "rclone", "mount", "gdrive:", "/home/me/GoogleDrive" };
+        const auto a = crow::adviseRcloneMount(bare);
+        QCOMPARE(a.warnings.size(), 1);
+        QVERIFY(a.warnings[0].contains(QLatin1String("--vfs-cache-mode=full")));
+
+        const QStringList bad { "rclone", "mount", "gdrive:", "/x", "--vfs-cache-mode", "off",
+                                "--dir-cache-time", "10s", "--poll-interval=0s" };
+        const auto b = crow::adviseRcloneMount(bad);
+        QCOMPARE(b.warnings.size(), 3);
+        QVERIFY(b.warnings[1].contains(QLatin1String("--dir-cache-time=1h")));
     }
 
     void unknownRemoteIsNetwork()

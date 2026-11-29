@@ -126,6 +126,27 @@ QHash<QString, QString> LocationDetector::parseRcloneTypes(const QByteArray &tex
     return resolved;
 }
 
+QHash<QString, QString> LocationDetector::parseRcloneSection(const QByteArray &text, const QString &remote)
+{
+    QHash<QString, QString> values;
+    bool inSection = false;
+    for (const QByteArray &raw : text.split('\n')) {
+        const QString line = QString::fromUtf8(raw).trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || line.startsWith(QLatin1Char(';')))
+            continue;
+        if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+            inSection = line.mid(1, line.size() - 2).trimmed() == remote;
+            continue;
+        }
+        if (!inSection)
+            continue;
+        const qsizetype equals = line.indexOf(QLatin1Char('='));
+        if (equals > 0)
+            values.insert(line.left(equals).trimmed(), line.mid(equals + 1).trimmed());
+    }
+    return values;
+}
+
 LocationDetector LocationDetector::fromText(const QByteArray &mountInfo, const QByteArray &rcloneConf)
 {
     LocationDetector detector;

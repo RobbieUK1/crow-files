@@ -10,6 +10,7 @@
 #include "CrowPaths.h"
 #include "DBusApi.h"
 #include "LocationDetector.h"
+#include "RcloneMountCheck.h"
 #include "Service.h"
 
 #include <QCommandLineParser>
@@ -85,6 +86,7 @@ void printStatus(QTextStream &out, const QJsonObject &s)
             { QStringLiteral("embedded"), QStringLiteral("preview inside the file") },
             { QStringLiteral("embedded + embedded (small)"), QStringLiteral("preview inside the file (small)") },
             { QStringLiteral("cover art"), QStringLiteral("album cover") },
+            { QStringLiteral("drive"), QStringLiteral("Google Drive's own thumbnail") },
             { QStringLiteral("decode"), QStringLiteral("whole file read") },
             { QStringLiteral("embedded + decode"), QStringLiteral("preview + whole file read") },
         };
@@ -116,6 +118,16 @@ void printStatus(QTextStream &out, const QJsonObject &s)
                 out << "  PROBLEM: " << w.value(QStringLiteral("error")).toString();
             out << '\n';
         }
+    }
+    for (const QJsonValue &v : s.value(QStringLiteral("google_drive")).toArray()) {
+        const QJsonObject d = v.toObject();
+        out << "  Google Drive (\"" << d.value(QStringLiteral("remote")).toString() << "\"): "
+            << (d.value(QStringLiteral("signed_in")).toBool() ? "signed in via rclone" : "not signed in") << ", "
+            << d.value(QStringLiteral("thumbnails_fetched")).toInteger() << " thumbnails fetched, "
+            << d.value(QStringLiteral("api_calls")).toInteger() << " requests";
+        if (d.contains(QStringLiteral("error")))
+            out << "  PROBLEM: " << d.value(QStringLiteral("error")).toString();
+        out << '\n';
     }
     out << "  Settings: " << tildePath(s.value(QStringLiteral("config_path")).toString()) << '\n';
     if (s.contains(QStringLiteral("config_error")))
@@ -281,6 +293,15 @@ int main(int argc, char **argv)
             any = true;
             out << crow::kindName(info.kind).leftJustified(6) << mount.mountPoint << "  (" << info.description
                 << ")\n";
+            if (mount.fsType == QLatin1String("fuse.rclone")) {
+                const crow::MountAdvice advice = crow::checkRcloneMount(mount.mountPoint);
+                if (!advice.found)
+                    out << "      (couldn't find the rclone command for this mount to check its settings)\n";
+                else if (advice.warnings.isEmpty())
+                    out << "      settings look good for browsing and thumbnails\n";
+                for (const QString &warning : advice.warnings)
+                    out << "      WARNING: " << warning << '\n';
+            }
         }
         if (!any)
             out << "No network or Drive mounts found.\n";

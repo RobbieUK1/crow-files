@@ -7,13 +7,15 @@ pkg_check_modules(FUSE3 IMPORTED_TARGET fuse3)
 add_library(crow_common STATIC
     common/LocationDetector.cpp
     common/LocationDetector.h
+    common/RcloneMountCheck.cpp
+    common/RcloneMountCheck.h
 )
 target_include_directories(crow_common PUBLIC common)
 target_compile_definitions(crow_common PUBLIC QT_NO_KEYWORDS)
 target_link_libraries(crow_common PUBLIC Qt6::Core)
 set_target_properties(crow_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Sql QmlIntegration)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Sql QmlIntegration Network)
 find_package(tomlplusplus 3.4 REQUIRED)
 find_package(exiv2 REQUIRED) # 0.28 API (Exiv2::Image::UniquePtr)
 
@@ -24,6 +26,7 @@ find_package(exiv2 REQUIRED) # 0.28 API (Exiv2::Image::UniquePtr)
 add_library(crow_thumbd_core STATIC
     thumbd/Crawler.cpp thumbd/Crawler.h
     thumbd/DBusApi.cpp thumbd/DBusApi.h
+    thumbd/DriveSource.cpp thumbd/DriveSource.h
     thumbd/EmbeddedPreview.cpp thumbd/EmbeddedPreview.h
     thumbd/Index.cpp thumbd/Index.h
     thumbd/JobQueue.cpp thumbd/JobQueue.h
@@ -36,7 +39,7 @@ add_library(crow_thumbd_core STATIC
 set_target_properties(crow_thumbd_core PROPERTIES AUTOMOC ON)
 target_include_directories(crow_thumbd_core PUBLIC thumbd ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(crow_thumbd_core PUBLIC
-    crow_common Qt6::Core Qt6::Gui Qt6::Quick Qt6::QmlIntegration Qt6::Sql Qt6::DBus
+    crow_common Qt6::Core Qt6::Gui Qt6::Quick Qt6::QmlIntegration Qt6::Sql Qt6::DBus Qt6::Network
     PkgConfig::GIO tomlplusplus::tomlplusplus Exiv2::exiv2lib)
 
 qt_add_executable(crow-thumbd thumbd/main.cpp)
@@ -74,6 +77,8 @@ if(OMANTA_BUILD_TESTS)
     target_link_libraries(tst_locationsconfig PRIVATE crow_thumbd_core)
     crow_test(tst_thumbindex)
     target_link_libraries(tst_thumbindex PRIVATE crow_thumbd_core)
+    crow_test(tst_drivesource)
+    target_link_libraries(tst_drivesource PRIVATE crow_thumbd_core)
     crow_test(tst_embeddedpreview)
     target_link_libraries(tst_embeddedpreview PRIVATE crow_thumbd_core)
     crow_test(tst_thumbd)

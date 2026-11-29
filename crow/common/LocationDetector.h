@@ -55,6 +55,9 @@ public:
     static QList<MountEntry> parseMountInfo(const QByteArray &text);
     // remote name → backend type ("drive", "smb", "crypt", ...)
     static QHash<QString, QString> parseRcloneTypes(const QByteArray &text);
+    // Every "key = value" in one remote's section (read only; for the Drive
+    // source's sign-in). Empty if the remote isn't there.
+    static QHash<QString, QString> parseRcloneSection(const QByteArray &text, const QString &remote);
 
     // Path or URI (smb://, sftp://, nfs://, google-drive://).
     LocationInfo classify(const QString &pathOrUri) const;
