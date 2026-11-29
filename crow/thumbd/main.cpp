@@ -116,7 +116,7 @@ void printStatus(QTextStream &out, const QJsonObject &s)
             else
                 out << w.value(QStringLiteral("files")).toInt() << " pictures/videos, "
                     << ago(w.value(QStringLiteral("last_scan")).toInteger());
-            if (w.contains(QStringLiteral("error")))
+            if (w.contains(QStringLiteral("error")) && !w.value(QStringLiteral("offline")).toBool())
                 out << "  PROBLEM: " << w.value(QStringLiteral("error")).toString();
             out << '\n';
         }
