@@ -13,6 +13,7 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QSignalSpy>
@@ -418,6 +419,9 @@ private Q_SLOTS:
         if (!fuseAvailable())
             QSKIP("FUSE is not available here");
         FakeNas nas(m_many, m_root.filePath(QStringLiteral("nas-hang")));
+        // Declared after the fake NAS, so it runs first: the service lets go
+        // of the mount before it's unmounted, even when a check fails.
+        const auto releaseFirst = qScopeGuard([this] { m_service.reset(); });
         QVERIFY(nas.ok);
         const QByteArray nasWatch = "[[watch]]\npath = \"" + nas.mnt.toUtf8() + "\"\n";
         startService(nasWatch);
@@ -462,6 +466,9 @@ private Q_SLOTS:
         if (!fuseAvailable())
             QSKIP("FUSE is not available here");
         FakeNas nas(m_many, m_root.filePath(QStringLiteral("nas-gone")));
+        // Declared after the fake NAS, so it runs first: the service lets go
+        // of the mount before it's unmounted, even when a check fails.
+        const auto releaseFirst = qScopeGuard([this] { m_service.reset(); });
         QVERIFY(nas.ok);
         startService("[[watch]]\npath = \"" + nas.mnt.toUtf8() + "\"\n");
         QTRY_VERIFY_WITH_TIMEOUT(session().value(QStringLiteral("made")).toInt() >= 5, 20000);
