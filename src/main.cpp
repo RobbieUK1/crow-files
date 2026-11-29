@@ -177,7 +177,7 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("omanta"));
-    app.setApplicationDisplayName(QStringLiteral("Files"));
+    app.setApplicationDisplayName(QStringLiteral("Crow Files")); // crow-files: fork name
     app.setOrganizationDomain(QStringLiteral("omarchy.org"));
     app.setDesktopFileName(QStringLiteral("omanta"));
     app.setApplicationVersion(QStringLiteral("0.1.33"));

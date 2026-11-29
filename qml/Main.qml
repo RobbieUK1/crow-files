@@ -134,7 +134,7 @@ Window {
     // a translucent base under translucent chrome would stack the
     // backgroundOpacity alpha twice in the chrome areas.
     color: "transparent"
-    title: currentTab ? currentTab.title + " — Files" : "Files"
+    title: currentTab ? currentTab.title + " — Crow Files" : "Crow Files" // crow-files: fork name
 
     // Quick Controls (menus, dialogs, fields, scrollbars) paint from the
     // palette. Without this they wear the style's stock grey and look like

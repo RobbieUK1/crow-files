@@ -31,7 +31,7 @@ Dialog {
         Text {
             textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("Files")
+            text: qsTr("Crow Files") // crow-files: fork name
             color: Colors.text
             font.pixelSize: 20
             font.bold: true
@@ -40,9 +40,21 @@ Dialog {
         Text {
             textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "omanta " + Qt.application.version
+            text: qsTr("Based on omanta %1").arg(Qt.application.version) // crow-files
             color: Colors.textDim
             font.pixelSize: 12
+        }
+
+        // crow-files: credit the original author, linked to their GitHub.
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.StyledText
+            text: qsTr("omanta by <a href=\"https://github.com/28allday\">28allday</a>")
+            linkColor: Colors.accent
+            color: Colors.textDim
+            font.pixelSize: 12
+            onLinkActivated: (link) => Qt.openUrlExternally(link)
+            HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
 
         Text {

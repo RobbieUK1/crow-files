@@ -1,8 +1,6 @@
 [Desktop Entry]
 Type=Application
-# Coexistence name — Nautilus is also "Files", and the two would be
-# indistinguishable in the Omarchy apps menu. Restore Name=Files at cutover.
-Name=Files (omanta)
+Name=Crow Files
 GenericName=File Manager
 Comment=Browse the file system
 Exec=omanta --new-window %U

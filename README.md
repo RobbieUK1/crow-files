@@ -1,3 +1,15 @@
+# Crow Files
+
+A personal fork of **[omanta](https://github.com/28allday/omanta)**, the native
+Qt Quick/GIO file manager for Omarchy, created by
+**[28allday](https://github.com/28allday)**. All of omanta's work and credit
+belongs to its author; this fork only adds the extras described in
+[docs/SPEC.md](docs/SPEC.md). See [FORK.md](FORK.md) for what has changed.
+
+Licensed under MIT, keeping omanta's original copyright notice (see [LICENSE](LICENSE)).
+
+---
+
 # omanta
 
 A native file manager for [Omarchy](https://omarchy.org), built with Qt Quick

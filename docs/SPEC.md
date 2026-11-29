@@ -1,0 +1,310 @@
+# Crow Files — Spec (fork of omanta)
+
+Nov 29, 2026 · Robert Brewster · v2: rewritten as a fork of [omanta](https://github.com/28allday/omanta)
+
+## Overview and goals
+
+Crow Files (working title) is a personal fork of **omanta**, a Qt file manager built for Omarchy as a drop-in replacement for Nautilus. omanta already provides the file manager itself: views, tabs, file operations with undo, Omarchy theme following, SMB/SFTP, custom actions and a file chooser. This fork adds the things only I need.
+
+The fork exists to deliver five things no current option combines:
+
+1. **Reliable thumbnails on slow storage.** Google Drive mounted through rclone and NAS shares (SMB/NFS) get thumbnails automatically, cached in the background, without blocking browsing. *Not in omanta: this is the main new work.*
+2. **Fully editable context menus.** Every item, built-in or custom, can be added, removed, reordered, renamed, re-iconed, grouped and made conditional, from a built-in editor. *omanta has custom TOML actions that can be switched off; the rest is new.*
+3. **Fully editable sidebar.** Sections, entries, order, icons and visibility are all under my control. *omanta can reorder bookmarks; the rest is new.*
+4. **Real control over size.** Ctrl + / Ctrl − scales icons **and text** together in every window, plus separate fine-tuning per area. *omanta scales icons only (list and grid separately); text scaling and per-area tuning are new.*
+5. **Theme following.** Match the active Omarchy theme and change live. *Already done in omanta; keep it working and add fallback themes and overrides.*
+
+The target user is one power user on Omarchy (Hyprland, Wayland) with a UGREEN NAS and a Google Drive rclone mount full of product photos. The owner has no coding experience: all code is written by AI agents, and the owner tests each step on the real machine.
+
+## Fork principles
+
+- **Change as little of omanta as possible.** Put new work in new files. Where an omanta file has to change, keep the edit small (a hook or a call into new code) so upstream updates merge cleanly.
+- **Keep a list of touched upstream files** in `FORK.md`, with one line per file saying why it was changed. Update it in the same commit as the change.
+- **Merge upstream regularly**, about once a month or when omanta ships a release, from a remote named `upstream`. omanta's own test suite must still pass after every merge.
+- **Keep the MIT licence and omanta's copyright notice.** Add Crow Files' own copyright line beside it.
+- **Don't send changes upstream** unless the owner asks. This fork is personal.
+
+Principles carried over from v1:
+
+- **The UI never waits on the network.** No folder listing, thumbnail or metadata read on a mount may block the main thread.
+- **Never lose data.** Deletes go to trash by default, and every file operation can be undone or safely cancelled. omanta already does this; keep it that way.
+- **Standards where they exist.** Freedesktop thumbnail cache, trash, MIME and `.desktop` handling.
+- **Custom actions are configuration, not plugins.** No plugin system.
+
+Not in v1: a plugin API, Windows or macOS builds, X11-specific features, a previewer beyond thumbnails and omanta's existing Sushi preview. (omanta's portal file chooser comes with the fork and stays.)
+
+## Tech stack
+
+The fork uses omanta's stack. This replaces v1's Rust/GTK4 plan.
+
+| Layer | Choice | Notes |
+| --- | --- | --- |
+| Language | C++ (omanta's standard) | Same toolchain for the app and the thumbnail service |
+| UI | Qt 6 Quick / QML | omanta's UI; new screens follow its patterns and `Colors.qml` tokens |
+| File I/O | GIO / GVfs | Already used by omanta: async ops, trash, mounts, SMB/SFTP |
+| Build | CMake + Ninja via `./bin/build`, tests via `./bin/test` (ctest) | omanta's scripts |
+| Thumbnail service | New executable in the same repo (`crow-thumbd`), Qt Core + GIO, no UI | Reuses omanta's `ThumbnailCache` code |
+| Embedded previews | exiv2 (EXIF thumbnails, RAW previews) | Partial reads only |
+| Video / PDF | Existing freedesktop `.thumbnailer` programs (ffmpegthumbnailer, etc.) | omanta already runs these |
+| Google API | `QNetworkAccessManager` + Qt OAuth (or plain HTTPS) | Drive thumbnail links |
+| Token storage | libsecret (Secret Service keyring) | Never in plain config |
+| Index | SQLite via Qt SQL | Queue state, failures, scan times |
+| New config files | TOML via toml++ (header-only) | omanta's own mini-parser stays for its action files |
+| Packaging | omanta's `packaging/` PKGBUILD, renamed for the fork | Installs in place of omanta |
+
+The agent should confirm current versions of any new library before adding it.
+
+## What omanta already provides (keep working)
+
+These are not rebuilt. Each phase must leave them working, checked by omanta's tests plus the manual checklist:
+
+- List and grid views, tabs, split view, tree view, breadcrumbs, type-ahead, search
+- Copy, move, rename, batch rename, trash, delete, with undo/redo, a progress popover and a conflict dialog
+- Drag and drop, system clipboard shared with other file managers
+- Places sidebar with devices, network shares and bookmarks
+- Omarchy theme following, read live from the current theme's `colors.toml`
+- Custom actions from `~/.config/omanta/actions/*.toml`
+- Freedesktop thumbnail cache (all four sizes, with `Thumb::MTime` checking)
+- `org.freedesktop.FileManager1`, the Omarchy toggle-menu switch, the portal file chooser
+
+## Architecture
+
+```
+ Crow Files windows (omanta fork)  <── Config files ──>  Theme and zoom
+     │  ▲
+     │  └── reads ── Thumbnail cache (~/.cache/thumbnails, 4 sizes)
+     │                       ▲
+     └─ visible files first ─┤ writes          (D-Bus)
+                    crow-thumbd  <──  Location detector
+                    (priority queue,   (local, NAS or rclone Drive)
+                     cheapest source first)
+                             │
+             ┌───────────────┼────────────────────┐
+         Local disk      NAS shares         Google Drive (rclone)
+```
+
+`crow-thumbd` is a separate background process that starts with the session and keeps caching when no window is open. Windows ask it, over D-Bus, to prioritise the files they're showing, and they read results from the shared cache. On local disk the app can keep making thumbnails itself, as omanta does now. On Drive and NAS folders it must hand the work to the service and never full-decode files itself.
+
+The location detector (local / NAS / Drive) is shared code used by both the app and the service.
+
+## Thumbnail service (`crow-thumbd`)
+
+**Priority queue**, highest first:
+
+1. Files currently visible in any window.
+2. The rest of each open folder.
+3. Watched folders, crawled in the background on a schedule.
+4. Optionally, whole locations (for example the entire Drive), at the lowest rate.
+
+**Sources, cheapest first.** Try each in order and stop at the first that works:
+
+1. An existing cache entry with matching modification time.
+2. The Google Drive server-side thumbnail (Drive files only).
+3. An embedded preview from a partial read: EXIF thumbnails in JPEG/HEIC, embedded RAW previews, audio cover art.
+4. A full decode: images, PDFs (first page), videos (a frame about 10% in), using omanta's existing render code and `.thumbnailer` programs.
+
+**Cache.** Write to `~/.cache/thumbnails` in the format omanta already writes, so omanta's code, GNOME Files and other apps all reuse it. Failures use omanta's fail-marker scheme. A SQLite index at `~/.local/share/crow-files/index.sqlite` records queue state, failures (retried with backoff) and when each folder was last scanned.
+
+**Per-location policies**, editable in Preferences:
+
+| Setting | Local disk | NAS (SMB/NFS) | Google Drive (rclone) |
+| --- | --- | --- | --- |
+| Change detection | inotify | Polling | Polling or Drive changes API |
+| Default poll interval | n/a | 5 min | 10 min |
+| Parallel jobs | 8 | 3 | 2 |
+| Max file size for full decode | none | 200 MB | 50 MB |
+| Background pre-cache | off | on for watched folders | on for watched folders |
+
+These defaults are starting values to tune. Watched folders can be set per folder or globally, with a pause-all switch.
+
+### Google Drive via rclone
+
+- **Detection.** Read `/proc/self/mountinfo` for `fuse.rclone` mounts and match each one to its remote in `rclone.conf`.
+- **File IDs.** Map a local path to a Drive file ID. First try rclone itself (`rclone lsjson` includes an `ID` field for Drive remotes, as does rclone's remote-control API if the mount runs with `--rc`). Only build a custom path-to-ID lookup if that fails.
+- **Server-side thumbnails.** Request the file's `thumbnailLink` from the Drive API. Never download the full file. Fall back to sources 3 and 4 if the API is unavailable.
+- **Change detection.** Use the Drive changes feed when signed in, otherwise poll.
+- **Mount health check.** Warn if the mount's settings will make browsing slow (no `--vfs-cache-mode`, a very short `--dir-cache-time`) and show suggested flags.
+
+**Sign-in:**
+
+- **Default: reuse rclone's sign-in.** My remote has its own client ID, so read the token from `rclone.conf` and refresh it in memory with the same client. Never write to `rclone.conf`.
+- **Fallback: the app's own sign-in.** This needs a Google Cloud project with the Drive API and a "Desktop app" OAuth client. It stays unverified (personal use), with the consent screen in Production, not Testing, because Testing expires refresh tokens after 7 days.
+- **Token storage** in the system keyring, never in plain config.
+- These Google rules were written from memory. Check Google's current OAuth documentation before setting this up.
+
+### NAS shares (SMB/NFS)
+
+- Detect GVfs SMB mounts and kernel CIFS/NFS mounts, and apply the NAS policy.
+- Use polling for change detection, since inotify is unreliable on network filesystems.
+- If the NAS goes offline, mark its folders unavailable and keep showing cached thumbnails instead of hanging.
+
+### Top bar module (Omarchy)
+
+- A Waybar `custom` module running `crow-files-status --waybar`, which streams one JSON status line per change.
+- **Icon states:** idle, scanning, paused, and a warning state when a location is offline.
+- **Tooltip:** files queued, progress, last full scan per watched location, errors.
+- **Left click** pauses or resumes. **Right click** opens a menu: Scan now, pause per location, Open Crow Files, Thumbnail settings.
+- **Install:** the installer offers to add the module to `~/.config/waybar/config.jsonc` and `style.css`, backing up both files first. The uninstaller removes it cleanly.
+
+## Changes to the browser for slow storage
+
+- **Hand off, don't decode.** In Drive and NAS folders, omanta's in-app thumbnailer must not read whole files. It asks `crow-thumbd` and shows a placeholder until the thumbnail appears.
+- **Never freeze.** Confirm with the slow-storage simulation that listing and scrolling a slow mount never blocks the window for more than 100 ms. Fix any omanta code path that does.
+- **Offline handling.** An offline NAS or a dead Drive mount shows as unavailable, and its cached thumbnails stay visible.
+- **Network-safe copies.** Check whether omanta's copies to Drive and NAS write to a temporary name and then rename. If not, add that, plus retry on brief disconnects and a slow-transfer warning.
+- **Sidebar indicators.** Reachability for NAS and Drive entries, and cache progress for watched folders.
+
+## Sizing and zoom
+
+omanta already resizes icons with Ctrl +/−/0, keeps separate list and grid sizes, and remembers them after a restart. The fork extends this:
+
+- **Text and icons scale together** in every window, including dialogs, Preferences, the file chooser and the new editors.
+- **Steps:** 50% to 300% in 10% steps, shown briefly as an on-screen percentage. Ctrl + scroll also zooms.
+- **One zoom level for all windows**, applied live and remembered.
+- **Sharp at every size:** thumbnails switch cache size (128 → 256 → 512 → 1024 px) as zoom grows. Check what omanta does now and fill any gaps.
+- **Fine-tuning** (Preferences → Appearance), each a multiplier on zoom:
+
+| Area | Text size | Icon size |
+| --- | --- | --- |
+| File grid | yes | yes (already separate in omanta) |
+| File list | yes | yes |
+| Sidebar | yes | yes |
+| Path bar and toolbar | yes | yes |
+| Menus and dialogs | yes | n/a |
+
+- Row density (compact, normal, roomy) and an interface font that defaults to the Omarchy theme font.
+- **Implementation:** one zoom factor and the per-area multipliers are exposed to QML as size tokens, alongside `Colors.qml`. Every QML file the fork touches must take its sizes from these tokens. omanta's existing fixed sizes are converted file by file, and each converted file is noted in `FORK.md`.
+
+## Theming
+
+omanta already follows the Omarchy theme live (from the current theme's `colors.toml`) and falls back to light/dark. This answers v1's open question about which files hold the palette. The fork adds:
+
+- **Built-in Crow themes** as fallbacks and choices: Crow OLED (true black, mint accent), Crow Dark and Crow Light.
+- **Preferences choices:** Follow Omarchy (default), Follow system, Crow OLED, Crow Dark, Crow Light.
+- **Per-token overrides** for the tokens in `Colors.qml` (window, chrome, border, text, quiet text, accent, selection, hover, error).
+- **Contrast safety:** if a theme's selection or accent colour fails readable contrast, use a safer shade automatically.
+
+## Context menus
+
+omanta loads custom actions from `~/.config/omanta/actions/*.toml`, with MIME/extension filters, `requires`, terminal and per-action options, and lets each one be switched off. The fork adds a full menu layer on top, in a new `menus.toml`:
+
+- **Every item is editable**, built-in ones included: show or hide, reorder, rename, change icon, move into or out of submenus, add separators.
+- **More conditions:** path pattern, location type (local, NAS, Drive), number of items selected, and file vs folder, alongside omanta's MIME, extension and `requires`.
+- **Separate menus** for files, folders, empty space, sidebar entries and tabs.
+- **Placeholders** `%f` (files), `%d` (folder), `%n` (names); options to run in a terminal, confirm first, and refresh afterwards.
+- **Existing omanta action files keep working** and appear in the editor like any other item.
+- **The editor** shows a live preview for a sample selection, with drag-to-reorder and reset-to-default per item.
+
+Example:
+
+```toml
+[[menu.file.items]]
+id = "print-label"
+label = "Print shipping label"
+icon = "printer-symbolic"
+command = "labeltrim --print %f"
+when = { mime = ["application/pdf"], selection = "one" }
+```
+
+## Sidebar
+
+omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookmarks shared with GTK and drag-to-reorder. The fork adds, in a new `sidebar.toml`:
+
+- **Sections** can be renamed, reordered, collapsed or hidden, and new ones added (for example Cloud, Watched folders).
+- **Entries** can be pinned, renamed, re-iconed, reordered, hidden or moved between sections. Automatic entries (mounts, drives) can be hidden permanently.
+- **Custom entries:** a folder, a saved search, or a filtered view (for example "Drive photos changed this week").
+- **Indicators:** reachability and cache progress (see slow storage above).
+- **Sizing:** width, text size and icon size set separately, on top of zoom.
+- GTK bookmarks keep syncing, so bookmarks still work in other apps.
+
+## Configuration files
+
+| File | Holds | Owner |
+| --- | --- | --- |
+| `~/.config/omanta/settings` | omanta's existing settings, including icon sizes | omanta (unchanged format) |
+| `~/.config/omanta/actions/*.toml` | Custom actions | omanta (unchanged format) |
+| `~/.config/crow-files/settings.toml` | Zoom, per-area multipliers, theme choice and token overrides | Fork |
+| `~/.config/crow-files/menus.toml` | Menu layout, built-in item changes, extra conditions | Fork |
+| `~/.config/crow-files/sidebar.toml` | Sections, entries, order, icons, hidden items, custom entries | Fork |
+| `~/.config/crow-files/locations.toml` | Thumbnail policies, watched folders, poll intervals | Fork |
+| `~/.local/share/crow-files/index.sqlite` | Thumbnail queue and scan state | Fork (not user-edited) |
+
+Rules:
+
+- An invalid file never crashes the app. It shows a notice with the line number and keeps the last good settings.
+- Hand edits reload live, and the built-in editors write to the same files.
+- All Crow Files settings can be exported and imported as one file.
+- Every default can be restored per item, per file or all at once.
+
+## Testing
+
+Automated tests only touch generated fixtures in a temp directory, never real files, the real Drive or the real NAS. New tests sit alongside omanta's in `tests/` and run with `./bin/test`.
+
+- **omanta's suite must keep passing** after every change and every upstream merge.
+- **Unit tests:** config parsing, menu conditions, location detection, Drive ID mapping, zoom maths, thumbnail queue ordering.
+- **Fixtures:** images with and without EXIF previews, RAW samples, PDFs, videos, broken files, and a 50,000-file folder.
+- **Slow-storage simulation:** a throttled test FUSE mount that adds latency and random failures, to prove the UI never blocks. Build this early, in phase 1.
+- **Manual checklist per release:** the real rclone Drive mount, the real UGREEN NAS share, an Omarchy theme switch, zoom from 50% to 300% in every window, and switching between Crow Files and Nautilus with `omanta-switch`.
+
+Performance targets: a 50,000-file local folder lists in under 1 second; scrolling stays smooth while thumbnails load; a slow mount never freezes the window for more than 100 ms.
+
+## Build phases
+
+Each phase ends in something usable. Don't start a phase until the previous one's checks pass. The estimates are full-time-equivalent and include the extra testing rounds needed with a non-coding owner.
+
+0. **Fork setup** (about 1 week)
+   - Create a **private** repo `RobbieUK1/crow-files` from a clone of omanta, with omanta as the `upstream` remote. A GitHub "Fork" button copy of a public repo can't be made private, so don't use it.
+   - Build, run the tests, install it on the Omarchy machine, and switch to it with `omanta-switch`.
+   - Change only the user-visible name (window title, desktop entry, package name). Keep internal names, so upstream merges stay easy.
+   - Add `CLAUDE.md`, `FORK.md` and this spec.
+   - Done when: the fork builds, all omanta tests pass, and it runs as the daily file manager.
+1. **Thumbnail service** (about 3–6 weeks)
+   - `crow-thumbd`, the priority queue, all four sources, rclone detection and sign-in reuse, NAS polling, the SQLite index, the Waybar module, and the slow-storage simulation.
+   - Done when: thumbnails for a watched Drive photo folder appear in both Crow Files and GNOME Files without opening any image by hand, and a full Drive crawl runs without errors.
+2. **Slow-storage browsing** (about 2–3 weeks)
+   - Hand-off to the service, offline handling, the freeze check, network-safe copies, sidebar indicators.
+   - Done when: browsing the Drive mount and NAS never freezes, and an unplugged NAS shows as offline with thumbnails still visible.
+3. **Zoom and theming** (about 2–3 weeks)
+   - Text-and-icon zoom everywhere, per-area tuning, size tokens, Crow themes, token overrides, contrast safety.
+   - Done when: every window looks right from 50% to 300%, and theme switching still restyles live.
+4. **Context menus** (about 3–4 weeks)
+   - `menus.toml`, built-in item control, the new conditions, the extra menus, the editor.
+   - Done when: every built-in item can be hidden, moved and restored, and a custom action runs correctly on a filtered selection.
+5. **Sidebar** (about 2–3 weeks)
+   - `sidebar.toml`, section and entry editing, custom entries, sizing.
+   - Done when: every section and entry can be renamed, moved, hidden and restored, and a filtered-view entry works.
+6. **Polish and release** (about 1–2 weeks)
+   - Preferences pages for all of the above, export/import, installer with the Waybar option, README.
+   - Done when: a fresh Omarchy install goes from installer to working app with Drive thumbnails in under 5 minutes.
+
+The total is about 4–5 months full-time. The fork is usable from phase 0 onward.
+
+## Working with AI agents
+
+| Task | Model |
+| --- | --- |
+| This spec, architecture, the thumbnail service design, config schema | Claude Opus 5.5 |
+| Most implementation work, one phase at a time | Claude Sonnet 5.5 in Claude Code |
+| Hard parts: thumbnail queue and concurrency, file watching, sign-in, upstream merges | Claude Opus 5.5 |
+| Independent review of risky changes (file operations, merges) | Current GPT model in Codex |
+| Small questions and error explanations | Claude Haiku 5.5 |
+
+**Rules for `CLAUDE.md` in the repo:**
+
+- The owner doesn't code. Explain what to test in plain language, one step at a time, and end each step with something they can try in a few minutes.
+- Work one phase at a time. Read this spec and `FORK.md` before each session, and update them when a decision changes.
+- Keep changes to omanta's files small and list every touched file in `FORK.md`. Prefer new files.
+- Never run tests or experiments against real folders, the real Drive mount or the real NAS. Use fixtures in a temp directory.
+- No blocking I/O on the UI thread. No fixed pixel sizes in new or touched QML; use the size tokens.
+- No plugin loading.
+- Run `./bin/test` before every commit, and the sanitizer run (`./bin/test-sanitizers`) before merging a phase. All must pass.
+- Keep the repo private on GitHub (RobbieUK1) until release.
+
+## Open questions
+
+- [ ] Final app name: keep "Crow Files" or choose another?
+- [ ] Should Drive-Thumbnails-Omarchy be retired once phase 1 ships?
+- [ ] Which Drive folders are watched by default (for example the eBay Photos folders)?
+- [ ] Should the app also manage the rclone mount itself (start, stop, flags), or only detect it?
+- [ ] Should the fork install in place of omanta (simplest) or alongside it?
+- [ ] How often should upstream omanta be merged: every release, or monthly?

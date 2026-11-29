@@ -9,3 +9,9 @@ verify-ui.sh
 verify-mouse.sh
 tools/
 spike/
+
+# crow-files: makepkg output
+packaging/src/
+packaging/pkg/
+packaging/*.pkg.tar.*
+packaging/*.log

@@ -1,23 +1,25 @@
-# omanta — native Qt Quick/GIO file manager for Omarchy.
+# Crow Files — personal fork of omanta (native Qt Quick/GIO file manager).
 #
-# Builds from the release tag. For a local test build from your working
-# tree, swap source= for "$pkgname::git+file://<repo-path>" and add back
-#   pkgver() { cd "$pkgname"; printf "0.r%s.%s" \
-#     "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"; }
+# crow-files: builds straight from this checkout (the repo is private, so
+# there is no tag to download). Run `makepkg -si` inside packaging/.
+# Installs in place of omanta: same binary and file names, so omanta-switch
+# and the Omarchy menu keep working.
 #
 # Deliberately NOT shipped here (cutover-only, see NOTES.md):
 #   /usr/share/dbus-1/services/org.freedesktop.FileManager1.service
 # pacman would refuse to install alongside nautilus, which owns it. The
 # runtime claims the name only when free, so both coexist until cutover.
 
-pkgname=omanta
-pkgver=0.1.33
+pkgname=crow-files
+pkgver=0.1.33.r41.55c67b9
 pkgrel=1
-pkgdesc="Native file manager for Omarchy (Qt Quick + GIO)"
+pkgdesc="Crow Files: personal fork of the omanta file manager for Omarchy"
 arch=('x86_64' 'aarch64')
-url="https://github.com/28allday/omanta"
+url="https://github.com/RobbieUK1/crow-files"
 license=('MIT')
-install="$pkgname.install"
+install="omanta.install"
+provides=('omanta')
+conflicts=('omanta')
 depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'glib2' 'gvfs' 'hicolor-icon-theme'
          'libarchive' 'tinysparql')
 optdepends=('gvfs-smb: browse smb:// shares'
@@ -27,13 +29,22 @@ optdepends=('gvfs-smb: browse smb:// shares'
             'localsearch: full-text search'
             'sushi: Space previews')
 makedepends=('cmake' 'ninja' 'git')
-source=("$pkgname::git+https://github.com/28allday/omanta.git#tag=v$pkgver")
-sha256sums=('SKIP')
+source=()
+sha256sums=()
+
+_src() { realpath "$startdir/.."; }
+
+pkgver() {
+    local base
+    base=$(sed -n 's/^project(omanta VERSION \([0-9.]*\).*/\1/p' "$(_src)/CMakeLists.txt")
+    printf "%s.r%s.%s" "$base" \
+        "$(git -C "$(_src)" rev-list --count HEAD)" "$(git -C "$(_src)" rev-parse --short HEAD)"
+}
 
 build() {
     # Tests off: the public tree carries them, but a package build has no
     # business compiling the test binaries, and there is no check().
-    cmake -S "$pkgname" -B build -G Ninja \
+    cmake -S "$(_src)" -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DOMANTA_BUILD_TESTS=OFF
