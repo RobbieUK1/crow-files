@@ -30,6 +30,7 @@ add_library(crow_thumbd_core STATIC
     thumbd/EmbeddedPreview.cpp thumbd/EmbeddedPreview.h
     thumbd/Index.cpp thumbd/Index.h
     thumbd/JobQueue.cpp thumbd/JobQueue.h
+    thumbd/LocationHealth.cpp thumbd/LocationHealth.h
     thumbd/LocationsConfig.cpp thumbd/LocationsConfig.h
     thumbd/Renderer.cpp thumbd/Renderer.h
     thumbd/Service.cpp thumbd/Service.h

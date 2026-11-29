@@ -9,6 +9,7 @@
 #include "Index.h"
 #include "JobQueue.h"
 #include "LocationDetector.h"
+#include "LocationHealth.h"
 #include "LocationsConfig.h"
 #include "Renderer.h"
 
@@ -41,6 +42,14 @@ public:
         int dirChangeDebounceMs = 2000;
         int detectorRefreshMs = 30000;
         int driveChangesMs = 60000; // how often to ask Drive what changed
+        // Network locations: a check gets this long to answer before the
+        // location counts as offline; offline ones are re-checked this often;
+        // a job running longer than stuckMs triggers a check.
+        int probeTimeoutMs = 5000;
+        int recheckMs = 30000;
+        int stuckMs = 30000;
+        int watchdogMs = 5000;
+        int healthCheckMs = 60000; // routine check of watched network locations
     };
 
     explicit Service(Options options, QObject *parent = nullptr);
@@ -120,6 +129,12 @@ private:
     void demoteOrDrop(const QString &path);
     LocationKind kindOf(const QString &path) const;
     void refreshDetector();
+    QString rootOf(const QString &path, LocationKind *kind = nullptr) const;
+    void onWentOffline(const QString &root);
+    void onCameOnline(const QString &root);
+    void watchdog();
+    quint64 beginActivity(const QString &path);
+    void endActivity(quint64 id);
     void scheduleStatus();
     void checkIdle();
 
@@ -146,6 +161,12 @@ private:
     QFileSystemWatcher m_dirWatcher;
     QTimer m_flushTimer, m_pollTimer, m_statusTimer, m_dirDebounce, m_detectorTimer, m_driveChangesTimer;
     QSet<QString> m_driveChangesRunning; // remotes with a changes check in flight
+    LocationHealth *m_health = nullptr;
+    QTimer m_watchdogTimer;
+    struct Activity { QString root; LocationKind kind; qint64 startedMs; };
+    QHash<quint64, Activity> m_activities; // running jobs and crawls on network storage
+    QHash<QString, quint64> m_jobActivity; // running job path → activity
+    quint64 m_nextActivity = 1;
     QSet<QString> m_changedDirs;
     bool m_wasIdle = true;
 

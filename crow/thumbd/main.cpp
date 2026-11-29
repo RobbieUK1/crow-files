@@ -105,7 +105,9 @@ void printStatus(QTextStream &out, const QJsonObject &s)
             const QJsonObject w = v.toObject();
             out << "    " << tildePath(w.value(QStringLiteral("path")).toString())
                 << "  [" << w.value(QStringLiteral("kind")).toString() << "]  ";
-            if (w.value(QStringLiteral("paused")).toBool())
+            if (w.value(QStringLiteral("offline")).toBool())
+                out << "offline";
+            else if (w.value(QStringLiteral("paused")).toBool())
                 out << "paused";
             else if (!w.value(QStringLiteral("precache")).toBool())
                 out << "not pre-cached (set precache = true to crawl it)";
@@ -118,6 +120,13 @@ void printStatus(QTextStream &out, const QJsonObject &s)
                 out << "  PROBLEM: " << w.value(QStringLiteral("error")).toString();
             out << '\n';
         }
+    }
+    for (const QJsonValue &v : s.value(QStringLiteral("locations")).toArray()) {
+        const QJsonObject l = v.toObject();
+        if (!l.value(QStringLiteral("offline")).toBool())
+            continue;
+        out << "  OFFLINE: " << tildePath(l.value(QStringLiteral("root")).toString()) << " ("
+            << l.value(QStringLiteral("reason")).toString() << "). Cached thumbnails stay; checking again every 30 s.\n";
     }
     for (const QJsonValue &v : s.value(QStringLiteral("google_drive")).toArray()) {
         const QJsonObject d = v.toObject();

@@ -85,7 +85,15 @@ void Service::start()
     }
     m_crawlPool = new QThreadPool;
     m_crawlPool->setObjectName(QStringLiteral("crawl"));
-    m_crawlPool->setMaxThreadCount(3);
+    // Room for a couple of crawls stuck on a dead share without blocking the rest.
+    m_crawlPool->setMaxThreadCount(4);
+
+    m_health = new LocationHealth({ m_options.probeTimeoutMs, m_options.recheckMs, qMin(10000, m_options.stuckMs) }, this);
+    connect(m_health, &LocationHealth::wentOffline, this, &Service::onWentOffline);
+    connect(m_health, &LocationHealth::cameOnline, this, &Service::onCameOnline);
+    m_watchdogTimer.setInterval(m_options.watchdogMs);
+    connect(&m_watchdogTimer, &QTimer::timeout, this, &Service::watchdog);
+    m_watchdogTimer.start();
 
     if (!m_fixedDetector)
         m_detector = LocationDetector::fromSystem();
@@ -140,6 +148,7 @@ bool Service::shutdown(int ms)
     m_pollTimer.stop();
     m_detectorTimer.stop();
     m_driveChangesTimer.stop();
+    m_watchdogTimer.stop();
     m_dirDebounce.stop();
     m_queue.clear();
 
@@ -263,6 +272,8 @@ void Service::pump()
                 job = m_queue.take(kind, Priority::Background);
             if (!job)
                 break;
+            if (kind != LocationKind::Local && m_health->isOffline(rootOf(job->path)))
+                continue; // offline: dropped; rescanned when it's back
             if (m_runningPaths.contains(job->path)) {
                 // Already being made: remember any extra sizes for after.
                 QList<int> &extra = m_runningPaths[job->path];
@@ -284,6 +295,8 @@ void Service::launch(const Job &job)
     if (job.priority == Priority::Background)
         ++m_backgroundRunning;
     m_runningPaths.insert(job.path, {});
+    if (kind != LocationKind::Local)
+        m_jobActivity.insert(job.path, beginActivity(job.path));
 
     RenderRequest request { job.path, kind, job.buckets, m_config.policy(kind).maxDecodeBytes, {}, {} };
     if (kind == LocationKind::Drive) {
@@ -314,6 +327,16 @@ void Service::onRendered(const RenderResult &result, LocationKind kind, Priority
     if (priority == Priority::Background)
         --m_backgroundRunning;
     const QList<int> extra = m_runningPaths.take(result.path);
+    if (auto it = m_jobActivity.find(result.path); it != m_jobActivity.end()) {
+        endActivity(it.value());
+        m_jobActivity.erase(it);
+    }
+    if (kind != LocationKind::Local
+        && (result.outcome == RenderResult::Outcome::Error || result.outcome == RenderResult::Outcome::Gone)) {
+        LocationKind k;
+        const QString root = rootOf(result.path, &k);
+        m_health->reportTrouble(root, k, QStringLiteral("%1: %2").arg(outcomeName(result.outcome), result.detail));
+    }
 
     using O = RenderResult::Outcome;
     switch (result.outcome) {
@@ -389,6 +412,11 @@ void Service::crawlWatch(const QString &watchPath, bool verify)
     ws.kind = kindOf(watchPath);
     if (paused() || !m_config.crawls(*watch, ws.kind) || ws.crawling)
         return;
+    if (m_health->isOffline(rootOf(watchPath))) {
+        ws.error = QStringLiteral("offline");
+        scheduleStatus();
+        return;
+    }
     ws.crawling = true;
     ws.cancel = std::make_shared<std::atomic<bool>>(false);
     crawlFolder(watchPath, watch->recursive, watchPriority(*watch), m_config.sizes, watchPath, ws.cancel,
@@ -400,16 +428,20 @@ void Service::crawlFolder(const QString &folder, bool recursive, Priority priori
                           const QString &watchPath, const std::shared_ptr<std::atomic<bool>> &cancel,
                           bool useIndex, bool partial)
 {
+    if (m_health->isOffline(rootOf(folder)))
+        return;
     ++m_crawlsRunning;
     m_wasIdle = false;
-    m_crawlPool->start([this, folder, recursive, priority, buckets, watchPath, cancel, useIndex, partial] {
+    const quint64 activity = beginActivity(folder);
+    m_crawlPool->start([this, folder, recursive, priority, buckets, watchPath, cancel, useIndex, partial, activity] {
         const CrawlResult result = crawl(folder, recursive, cancel, [&](QList<FoundFile> batch) {
             QMetaObject::invokeMethod(this, [this, batch, priority, buckets, useIndex, cancel] {
                 onBatch(batch, priority, buckets, useIndex, cancel);
             }, Qt::QueuedConnection);
         });
-        QMetaObject::invokeMethod(this, [this, result, watchPath, partial] {
+        QMetaObject::invokeMethod(this, [this, result, watchPath, partial, activity] {
             --m_crawlsRunning;
+            endActivity(activity);
             onCrawlDone(result, watchPath, partial);
         }, Qt::QueuedConnection);
     });
@@ -426,7 +458,10 @@ void Service::onBatch(const QList<FoundFile> &files, Priority priority, const QL
             continue;
         if (m_runningPaths.contains(file.path))
             continue;
-        m_queue.push(file.path, kindOf(file.path), priority, buckets);
+        LocationKind k;
+        if (m_health->isOffline(rootOf(file.path, &k)))
+            continue;
+        m_queue.push(file.path, k, priority, buckets);
     }
     pump();
     scheduleStatus();
@@ -434,6 +469,11 @@ void Service::onBatch(const QList<FoundFile> &files, Priority priority, const QL
 
 void Service::onCrawlDone(const CrawlResult &result, const QString &watchPath, bool partial)
 {
+    if (!result.error.isEmpty()) {
+        LocationKind k;
+        const QString root = rootOf(result.root, &k);
+        m_health->reportTrouble(root, k, QStringLiteral("scan failed: %1").arg(result.error));
+    }
     if (!watchPath.isEmpty() && m_watchState.contains(watchPath)) {
         WatchState &ws = m_watchState[watchPath];
         const WatchedFolder *watch = nullptr;
@@ -633,7 +673,10 @@ void Service::prioritise(const QString &client, const QStringList &visible, cons
                 extra.append(bucket);
             continue;
         }
-        m_queue.push(path, kindOf(path), Priority::Visible, { bucket });
+        LocationKind k;
+        if (m_health->isOffline(rootOf(path, &k)))
+            continue; // the window keeps its cached thumbnail or icon
+        m_queue.push(path, k, Priority::Visible, { bucket });
     }
 
     if (folder != oldFolder) {
@@ -700,6 +743,76 @@ void Service::scanNow()
 
 // --- status --------------------------------------------------------------
 
+QString Service::rootOf(const QString &path, LocationKind *kind) const
+{
+    return LocationHealth::rootOf(m_detector, path, kind);
+}
+
+quint64 Service::beginActivity(const QString &path)
+{
+    LocationKind kind;
+    const QString root = rootOf(path, &kind);
+    if (root.isEmpty())
+        return 0;
+    const quint64 id = m_nextActivity++;
+    m_activities.insert(id, { root, kind, QDateTime::currentMSecsSinceEpoch() });
+    return id;
+}
+
+void Service::endActivity(quint64 id)
+{
+    m_activities.remove(id);
+}
+
+void Service::watchdog()
+{
+    if (!paused()) {
+        for (const WatchedFolder &watch : std::as_const(m_config.watches)) {
+            if (watch.paused)
+                continue;
+            LocationKind kind;
+            const QString root = rootOf(watch.path, &kind);
+            m_health->checkIfDue(root, kind, m_options.healthCheckMs);
+        }
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (const Activity &a : std::as_const(m_activities))
+        if (now - a.startedMs > m_options.stuckMs)
+            m_health->reportTrouble(a.root, a.kind,
+                                    QStringLiteral("work there has waited over %1 s").arg(m_options.stuckMs / 1000));
+}
+
+void Service::onWentOffline(const QString &root)
+{
+    // Stop queueing work there; what's cached stays cached.
+    m_queue.removeUnder(root);
+    for (auto it = m_watchState.begin(); it != m_watchState.end(); ++it) {
+        if (rootOf(it.key()) == root) {
+            if (it->cancel)
+                *it->cancel = true;
+            it->error = QStringLiteral("offline");
+        }
+    }
+    pump();
+    scheduleStatus();
+}
+
+void Service::onCameOnline(const QString &root)
+{
+    for (const WatchedFolder &watch : std::as_const(m_config.watches)) {
+        if (rootOf(watch.path) != root)
+            continue;
+        auto it = m_watchState.find(watch.path);
+        if (it != m_watchState.end()) {
+            it->error.clear();
+            it->cancel = std::make_shared<std::atomic<bool>>(false);
+        }
+        crawlWatch(watch.path, false);
+    }
+    pump();
+    scheduleStatus();
+}
+
 LocationKind Service::kindOf(const QString &path) const
 {
     return m_detector.classify(path).kind;
@@ -763,6 +876,7 @@ QJsonObject Service::status() const
         w.insert(QStringLiteral("last_scan"), ws.lastScan);
         w.insert(QStringLiteral("files"), ws.files);
         w.insert(QStringLiteral("queued"), int(m_queue.pathsIn(watch.path).size()));
+        w.insert(QStringLiteral("offline"), m_health && m_health->isOffline(rootOf(watch.path)));
         if (!ws.error.isEmpty())
             w.insert(QStringLiteral("error"), ws.error);
         watches.append(w);
@@ -779,9 +893,28 @@ QJsonObject Service::status() const
         madeFrom.insert(it.key(), it.value());
     session.insert(QStringLiteral("made_from"), madeFrom);
 
+    QJsonArray locations;
+    bool anyOffline = false;
+    if (m_health) {
+        for (const LocationHealth::Entry &e : m_health->entries()) {
+            QJsonObject l;
+            l.insert(QStringLiteral("root"), e.root);
+            l.insert(QStringLiteral("kind"), kindName(e.kind));
+            l.insert(QStringLiteral("offline"), e.offline);
+            if (e.offline) {
+                l.insert(QStringLiteral("reason"), e.reason);
+                l.insert(QStringLiteral("since"), e.since);
+                anyOffline = true;
+            }
+            locations.append(l);
+        }
+    }
+
     QString state = QStringLiteral("idle");
     if (paused())
         state = QStringLiteral("paused");
+    else if (anyOffline)
+        state = QStringLiteral("warning");
     else if (running > 0 || m_queue.size() > 0 || crawling)
         state = QStringLiteral("working");
 
@@ -792,6 +925,7 @@ QJsonObject Service::status() const
     o.insert(QStringLiteral("queued_by_priority"), byPriority);
     o.insert(QStringLiteral("running"), running);
     o.insert(QStringLiteral("scanning"), crawling);
+    o.insert(QStringLiteral("locations"), locations);
     o.insert(QStringLiteral("session"), session);
     o.insert(QStringLiteral("watches"), watches);
     QJsonArray drives;

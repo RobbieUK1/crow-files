@@ -42,6 +42,7 @@ separately and never conflict with upstream merges.
 | `crow/thumbd/Service.*` | Queue, worker pools per location, watched folders, polling, local change watching |
 | `crow/thumbd/JobQueue.*` | Priority queue (visible > open folder > watched > background) |
 | `crow/thumbd/Renderer.*` | Sources in order: valid cache entry, Google Drive thumbnail, embedded preview / cover art, full decode (via omanta's `ThumbnailCache`, compiled in unchanged) |
+| `crow/thumbd/LocationHealth.*` | Is each network share reachable? Checks on throwaway threads with a time limit; offline shares are skipped and re-checked |
 | `crow/thumbd/DriveSource.*` | Google Drive's own thumbnails: rclone's sign-in (read only, refreshed in memory), folder listings via the Drive API, the changes feed |
 | `crow/common/RcloneMountCheck.*` | Mount health check for rclone mounts (shown by `crow-thumbd --mounts`) |
 | `crow/thumbd/EmbeddedPreview.*` | Previews inside photos and RAW files (exiv2, partial reads) and cover art in MP3/FLAC/M4A tags |
@@ -58,7 +59,7 @@ separately and never conflict with upstream merges.
 | `tests/crow/tst_jobqueue.cpp`, `tst_locationsconfig.cpp`, `tst_thumbindex.cpp` | Unit tests for the queue, config and index |
 | `tests/crow/tst_drivesource.cpp` | Drive source against a pretend Google server in the test (never the real Drive) |
 | `tests/crow/tst_embeddedpreview.cpp` | Embedded previews, RAW-style files, cover art, and a partial-read check over crow-slowfs |
-| `tests/crow/tst_thumbd.cpp` | Service end to end on generated pictures (including over crow-slowfs) |
+| `tests/crow/tst_thumbd.cpp` | Service end to end on generated pictures, including over crow-slowfs and a fake NAS that freezes or disconnects |
 | `tests/crow/tst_thumbd_cli.sh` | The real `crow-thumbd` process on a private D-Bus session |
 
 ## Converted to size tokens (phase 3)

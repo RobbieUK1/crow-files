@@ -8,9 +8,11 @@
 
 #include <QColor>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QSignalSpy>
@@ -19,6 +21,7 @@
 #include <QTest>
 #include <QThread>
 
+#include <csignal>
 #include <memory>
 
 using namespace crow;
@@ -85,6 +88,11 @@ private:
         o.pollCheckMs = 100;
         o.dirChangeDebounceMs = 100;
         o.detectorRefreshMs = 600000;
+        o.probeTimeoutMs = 500;
+        o.recheckMs = 300;
+        o.stuckMs = 1500;
+        o.watchdogMs = 200;
+        o.healthCheckMs = 300;
         m_service = std::make_unique<Service>(o);
         if (detector)
             m_service->setDetector(*detector);
@@ -346,6 +354,132 @@ private Q_SLOTS:
         m_service->scanNow();
         QVERIFY(waitIdle());
         QVERIFY(cached(nas + QStringLiteral("/huge.png"), 128));
+    }
+
+private:
+#ifdef CROW_SLOWFS_BIN
+    // A fake NAS over the 150-picture folder; always unfrozen and unmounted.
+    struct FakeNas
+    {
+        QProcess fs;
+        QString mnt;
+        bool frozen = false;
+        bool ok = false;
+        FakeNas(const QString &backing, const QString &mountPoint)
+            : mnt(mountPoint)
+        {
+            QDir().mkpath(mnt);
+            fs.start(QStringLiteral(CROW_SLOWFS_BIN), { backing, mnt, QStringLiteral("-f"), QStringLiteral("--latency=5"),
+                                                        QStringLiteral("-oattr_timeout=0,entry_timeout=0") });
+            ok = fs.waitForStarted()
+                 && QTest::qWaitFor([&] { return LocationDetector::fromSystem().classify(mnt).kind == LocationKind::Nas; }, 5000);
+        }
+        void toggle(int sig)
+        {
+            if (sig == SIGUSR2)
+                frozen = !frozen;
+            ::kill(pid_t(fs.processId()), sig);
+            QThread::msleep(50);
+        }
+        ~FakeNas()
+        {
+            if (frozen)
+                toggle(SIGUSR2);
+            QProcess::execute(QStringLiteral("fusermount3"), { QStringLiteral("-u"), mnt });
+            if (!fs.waitForFinished(5000)) {
+                fs.kill();
+                fs.waitForFinished(2000);
+                QProcess::execute(QStringLiteral("fusermount3"), { QStringLiteral("-uz"), mnt });
+            }
+        }
+    };
+
+    bool fuseAvailable() const
+    {
+        return QFile::exists(QStringLiteral("/dev/fuse"))
+            && !QStandardPaths::findExecutable(QStringLiteral("fusermount3")).isEmpty();
+    }
+
+    QJsonObject locationState(const QString &root) const
+    {
+        for (const QJsonValue &v : m_service->status().value(QStringLiteral("locations")).toArray())
+            if (v.toObject().value(QStringLiteral("root")).toString() == root)
+                return v.toObject();
+        return {};
+    }
+#endif
+
+private Q_SLOTS:
+    void frozenNasIsMarkedOfflineAndComesBack()
+    {
+#ifndef CROW_SLOWFS_BIN
+        QSKIP("built without FUSE");
+#else
+        if (!fuseAvailable())
+            QSKIP("FUSE is not available here");
+        FakeNas nas(m_many, m_root.filePath(QStringLiteral("nas-hang")));
+        QVERIFY(nas.ok);
+        const QByteArray nasWatch = "[[watch]]\npath = \"" + nas.mnt.toUtf8() + "\"\n";
+        startService(nasWatch);
+        QTRY_VERIFY_WITH_TIMEOUT(session().value(QStringLiteral("made")).toInt() >= 5, 20000);
+
+        nas.toggle(SIGUSR2); // the NAS stops answering
+        QTRY_VERIFY_WITH_TIMEOUT(locationState(nas.mnt).value(QStringLiteral("offline")).toBool(), 10000);
+        QCOMPARE(m_service->status().value(QStringLiteral("state")).toString(), QStringLiteral("warning"));
+        QVERIFY(locationState(nas.mnt).value(QStringLiteral("reason")).toString().contains(QLatin1String("not responding")));
+
+        // The service itself stays responsive...
+        QElapsedTimer t;
+        t.start();
+        m_service->status();
+        QVERIFY(t.elapsed() < 200);
+        // ...and local folders keep working meanwhile.
+        writeConfig(nasWatch + watchConfig(m_photos));
+        QTRY_VERIFY_WITH_TIMEOUT(cached(m_photos + QStringLiteral("/photo-07.jpg"), 256), 20000);
+        // Windows asking for files on it are not queued.
+        m_service->prioritise(QStringLiteral("w"), { nas.mnt + QStringLiteral("/img-100.png") }, QString(), 128);
+        QCOMPARE(m_service->status().value(QStringLiteral("queued_by_priority")).toObject()
+                     .value(QStringLiteral("visible")).toInt(), 0);
+        m_service->forgetClient(QStringLiteral("w"));
+
+        nas.toggle(SIGUSR2); // back
+        QTRY_VERIFY_WITH_TIMEOUT(!locationState(nas.mnt).value(QStringLiteral("offline")).toBool(), 10000);
+        QVERIFY2(waitIdle(60000), QJsonDocument(m_service->status()).toJson().constData());
+        int done = 0;
+        for (int i = 0; i < 150; ++i)
+            done += cached(QStringLiteral("%1/img-%2.png").arg(nas.mnt).arg(i, 3, 10, QLatin1Char('0')), 128) ? 1 : 0;
+        QCOMPARE(done, 150);
+        QCOMPARE(m_service->status().value(QStringLiteral("state")).toString(), QStringLiteral("idle"));
+        m_service.reset();
+#endif
+    }
+
+    void disconnectedNasIsMarkedOfflineAndComesBack()
+    {
+#ifndef CROW_SLOWFS_BIN
+        QSKIP("built without FUSE");
+#else
+        if (!fuseAvailable())
+            QSKIP("FUSE is not available here");
+        FakeNas nas(m_many, m_root.filePath(QStringLiteral("nas-gone")));
+        QVERIFY(nas.ok);
+        startService("[[watch]]\npath = \"" + nas.mnt.toUtf8() + "\"\n");
+        QTRY_VERIFY_WITH_TIMEOUT(session().value(QStringLiteral("made")).toInt() >= 5, 20000);
+
+        nas.toggle(SIGUSR1); // like a dead rclone or CIFS mount
+        QTRY_VERIFY_WITH_TIMEOUT(locationState(nas.mnt).value(QStringLiteral("offline")).toBool(), 10000);
+        const QString reason = locationState(nas.mnt).value(QStringLiteral("reason")).toString();
+        QVERIFY2(reason.contains(QLatin1String("connected"), Qt::CaseInsensitive), qPrintable(reason));
+        QCOMPARE(m_service->status().value(QStringLiteral("queued")).toInt(), 0);
+        const QJsonObject w = m_service->status().value(QStringLiteral("watches")).toArray().at(0).toObject();
+        QVERIFY(w.value(QStringLiteral("offline")).toBool());
+
+        nas.toggle(SIGUSR1);
+        QTRY_VERIFY_WITH_TIMEOUT(!locationState(nas.mnt).value(QStringLiteral("offline")).toBool(), 10000);
+        QVERIFY(waitIdle(60000));
+        QVERIFY(cached(nas.mnt + QStringLiteral("/img-149.png"), 128));
+        m_service.reset();
+#endif
     }
 
     void slowStorageEndToEnd()
