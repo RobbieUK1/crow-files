@@ -299,6 +299,7 @@ void Service::onRendered(const RenderResult &result, LocationKind kind, Priority
     switch (result.outcome) {
     case O::Made:
         ++m_counters.made;
+        ++m_madeFrom[result.source];
         m_index->recordDone(result.path, result.mtimeMs, result.size, result.buckets);
         break;
     case O::Cached:
@@ -698,6 +699,10 @@ QJsonObject Service::status() const
     session.insert(QStringLiteral("failed"), m_counters.failed);
     session.insert(QStringLiteral("errors"), m_counters.errors);
     session.insert(QStringLiteral("skipped"), m_counters.skipped);
+    QJsonObject madeFrom;
+    for (auto it = m_madeFrom.cbegin(); it != m_madeFrom.cend(); ++it)
+        madeFrom.insert(it.key(), it.value());
+    session.insert(QStringLiteral("made_from"), madeFrom);
 
     QString state = QStringLiteral("idle");
     if (paused())

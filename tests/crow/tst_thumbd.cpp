@@ -175,6 +175,7 @@ private Q_SLOTS:
         QCOMPARE(s.value(QStringLiteral("state")).toString(), QStringLiteral("idle"));
         QCOMPARE(session().value(QStringLiteral("made")).toInt(), 14);
         QCOMPARE(session().value(QStringLiteral("failed")).toInt(), 1);
+        QCOMPARE(session().value(QStringLiteral("made_from")).toObject().value(QStringLiteral("decode")).toInt(), 14);
         const QJsonObject w = s.value(QStringLiteral("watches")).toArray().at(0).toObject();
         QCOMPARE(w.value(QStringLiteral("files")).toInt(), 15);
         QCOMPARE(w.value(QStringLiteral("kind")).toString(), QStringLiteral("local"));

@@ -147,6 +147,7 @@ private:
     bool m_wasIdle = true;
 
     struct Counters { qint64 made = 0, cached = 0, failed = 0, errors = 0, skipped = 0; } m_counters;
+    QHash<QString, qint64> m_madeFrom; // source → count, for files made this session
 };
 
 } // namespace crow

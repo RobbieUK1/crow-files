@@ -78,6 +78,21 @@ void printStatus(QTextStream &out, const QJsonObject &s)
         << n.value(QStringLiteral("skipped")).toInteger() << " skipped, "
         << n.value(QStringLiteral("failed")).toInteger() << " failed, "
         << n.value(QStringLiteral("errors")).toInteger() << " read errors\n";
+    const QJsonObject from = n.value(QStringLiteral("made_from")).toObject();
+    if (!from.isEmpty()) {
+        // Plain words for each source (spec: "Sources, cheapest first").
+        static const QHash<QString, QString> words {
+            { QStringLiteral("embedded"), QStringLiteral("preview inside the file") },
+            { QStringLiteral("embedded + embedded (small)"), QStringLiteral("preview inside the file (small)") },
+            { QStringLiteral("cover art"), QStringLiteral("album cover") },
+            { QStringLiteral("decode"), QStringLiteral("whole file read") },
+            { QStringLiteral("embedded + decode"), QStringLiteral("preview + whole file read") },
+        };
+        QStringList parts;
+        for (auto it = from.constBegin(); it != from.constEnd(); ++it)
+            parts << QStringLiteral("%1 %2").arg(it.value().toInteger()).arg(words.value(it.key(), it.key()));
+        out << "  Made from: " << parts.join(QStringLiteral(", ")) << '\n';
+    }
 
     const QJsonArray watches = s.value(QStringLiteral("watches")).toArray();
     if (watches.isEmpty()) {
