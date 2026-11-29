@@ -1,0 +1,721 @@
+#include "Service.h"
+
+#include "CrowPaths.h"
+#include "ThumbnailProvider.h" // omanta's ThumbnailCache::bucketFor
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(lcThumbd, "crow.thumbd", QtInfoMsg)
+
+namespace crow {
+
+namespace {
+
+constexpr LocationKind kKinds[] = { LocationKind::Local, LocationKind::Nas, LocationKind::Drive };
+constexpr int kMaxLocalWatches = 8192;
+
+qint64 nowSecs() { return QDateTime::currentSecsSinceEpoch(); }
+
+QString parentOf(const QString &path)
+{
+    const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+    return slash <= 0 ? QStringLiteral("/") : path.left(slash);
+}
+
+bool isUnderOrSame(const QString &path, const QString &folder)
+{
+    return path == folder || path.startsWith(folder.endsWith(QLatin1Char('/')) ? folder : folder + QLatin1Char('/'));
+}
+
+QString priorityName(Priority p)
+{
+    switch (p) {
+    case Priority::Visible: return QStringLiteral("visible");
+    case Priority::OpenFolder: return QStringLiteral("open_folder");
+    case Priority::Watched: return QStringLiteral("watched");
+    case Priority::Background: return QStringLiteral("background");
+    }
+    return {};
+}
+
+} // namespace
+
+Service::Service(Options options, QObject *parent)
+    : QObject(parent)
+    , m_options(std::move(options))
+    , m_config(LocationsConfig::defaults())
+{
+    if (m_options.configPath.isEmpty())
+        m_options.configPath = locationsConfigPath();
+    if (m_options.indexPath.isEmpty())
+        m_options.indexPath = indexPath();
+}
+
+Service::~Service()
+{
+    const bool clean = shutdown(3000);
+    if (clean) {
+        for (QThreadPool *pool : m_pools)
+            delete pool;
+        delete m_crawlPool;
+    }
+    // Otherwise a worker is stuck on a hung mount. A QThreadPool's
+    // destructor would wait for it forever, so the pools are left for the
+    // process exit to clean up (main() exits hard in that case).
+}
+
+void Service::start()
+{
+    m_index = std::make_unique<Index>(m_options.indexPath);
+    if (!m_index->isOpen())
+        qCWarning(lcThumbd) << "index unavailable, continuing without it:" << m_index->errorString();
+
+    for (LocationKind kind : kKinds) {
+        auto *pool = new QThreadPool;
+        pool->setObjectName(QStringLiteral("thumbs-%1").arg(kindName(kind)));
+        m_pools[size_t(kind)] = pool;
+    }
+    m_crawlPool = new QThreadPool;
+    m_crawlPool->setObjectName(QStringLiteral("crawl"));
+    m_crawlPool->setMaxThreadCount(3);
+
+    if (!m_fixedDetector)
+        m_detector = LocationDetector::fromSystem();
+
+    m_flushTimer.setInterval(m_options.flushIntervalMs);
+    connect(&m_flushTimer, &QTimer::timeout, this, [this] { m_index->flush(); });
+    m_flushTimer.start();
+
+    m_pollTimer.setInterval(m_options.pollCheckMs);
+    connect(&m_pollTimer, &QTimer::timeout, this, &Service::checkPolls);
+    m_pollTimer.start();
+
+    m_statusTimer.setSingleShot(true);
+    m_statusTimer.setInterval(250);
+    connect(&m_statusTimer, &QTimer::timeout, this, &Service::statusChanged);
+
+    m_dirDebounce.setSingleShot(true);
+    m_dirDebounce.setInterval(m_options.dirChangeDebounceMs);
+    connect(&m_dirDebounce, &QTimer::timeout, this, &Service::processChangedDirs);
+    connect(&m_dirWatcher, &QFileSystemWatcher::directoryChanged, this, &Service::onDirectoryChanged);
+
+    m_detectorTimer.setInterval(m_options.detectorRefreshMs);
+    connect(&m_detectorTimer, &QTimer::timeout, this, &Service::refreshDetector);
+    m_detectorTimer.start();
+
+    // Editors often save by replacing the file, which drops a watch on the
+    // file itself; watching the folder too catches that.
+    auto *configDebounce = new QTimer(this);
+    configDebounce->setSingleShot(true);
+    configDebounce->setInterval(300);
+    connect(configDebounce, &QTimer::timeout, this, &Service::loadConfig);
+    connect(&m_configWatcher, &QFileSystemWatcher::fileChanged, configDebounce, qOverload<>(&QTimer::start));
+    connect(&m_configWatcher, &QFileSystemWatcher::directoryChanged, configDebounce, qOverload<>(&QTimer::start));
+
+    loadConfig();
+}
+
+bool Service::shutdown(int ms)
+{
+    *m_shutdown = true;
+    for (auto &ws : m_watchState)
+        if (ws.cancel)
+            *ws.cancel = true;
+    for (auto &client : m_clients)
+        if (client.folderCrawl)
+            *client.folderCrawl = true;
+    m_flushTimer.stop();
+    m_pollTimer.stop();
+    m_detectorTimer.stop();
+    m_dirDebounce.stop();
+    m_queue.clear();
+
+    bool clean = true;
+    for (QThreadPool *pool : m_pools)
+        if (pool)
+            clean = pool->waitForDone(ms) && clean;
+    if (m_crawlPool)
+        clean = m_crawlPool->waitForDone(ms) && clean;
+    if (m_index)
+        m_index->flush();
+    return clean;
+}
+
+// --- configuration -------------------------------------------------------
+
+void Service::loadConfig()
+{
+    const QString path = m_options.configPath;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    if (!QFileInfo::exists(path)) {
+        QFile out(path);
+        if (out.open(QIODevice::WriteOnly))
+            out.write(LocationsConfig::templateText());
+    }
+
+    QByteArray text;
+    {
+        QFile in(path);
+        if (in.open(QIODevice::ReadOnly))
+            text = in.readAll();
+    }
+
+    // Re-arm the watches (a replaced file loses its watch).
+    if (!m_configWatcher.files().contains(path) && QFileInfo::exists(path))
+        m_configWatcher.addPath(path);
+    const QString dir = QFileInfo(path).absolutePath();
+    if (!m_configWatcher.directories().contains(dir))
+        m_configWatcher.addPath(dir);
+
+    LocationsConfig parsed;
+    QString error;
+    if (!LocationsConfig::parse(text, &parsed, &error)) {
+        if (error != m_configError)
+            qCWarning(lcThumbd).noquote() << path << error << "(keeping the last good settings)";
+        m_configError = error;
+        scheduleStatus();
+        Q_EMIT configLoaded();
+        return;
+    }
+    m_configError.clear();
+    applyConfig(parsed);
+    Q_EMIT configLoaded();
+}
+
+void Service::applyConfig(const LocationsConfig &config)
+{
+    const LocationsConfig old = m_config;
+
+    // Watches that went away (or were paused): stop and forget their work.
+    for (auto it = m_watchState.begin(); it != m_watchState.end();) {
+        const QString path = it.key();
+        const auto stillThere = std::find_if(config.watches.cbegin(), config.watches.cend(),
+                                             [&](const WatchedFolder &w) { return w.path == path && !w.paused; });
+        if (stillThere == config.watches.cend()) {
+            if (it->cancel)
+                *it->cancel = true;
+            // Files a window still shows are asked for again by that window.
+            m_queue.removeUnder(path);
+            unwatchUnder(path);
+            it = m_watchState.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (LocationKind kind : kKinds) {
+        const LocationPolicy &policy = config.policy(kind);
+        m_pools[size_t(kind)]->setMaxThreadCount(policy.parallelJobs);
+        if (policy.maxDecodeBytes != old.policy(kind).maxDecodeBytes && m_index)
+            m_index->clearSkipped();
+    }
+
+    const bool sizesChanged = config.sizes != old.sizes;
+    const bool wasPaused = paused();
+    m_config = config;
+
+    for (const WatchedFolder &watch : std::as_const(m_config.watches)) {
+        if (watch.paused)
+            continue;
+        const bool isNew = !m_watchState.contains(watch.path);
+        WatchState &ws = m_watchState[watch.path];
+        ws.kind = kindOf(watch.path);
+        if (isNew) {
+            ws.lastScan = m_index->lastScan(watch.path);
+            ws.files = m_index->scannedFiles(watch.path);
+        }
+        if (isNew || sizesChanged || (wasPaused && !paused()))
+            crawlWatch(watch.path, false);
+    }
+    if (paused() && !wasPaused)
+        setPaused(m_userPaused); // cancels crawls
+
+    pump();
+    scheduleStatus();
+}
+
+// --- scheduling ----------------------------------------------------------
+
+void Service::pump()
+{
+    if (*m_shutdown)
+        return;
+    const Priority worst = paused() ? Priority::OpenFolder : Priority::Watched;
+    for (LocationKind kind : kKinds) {
+        const int limit = m_config.policy(kind).parallelJobs;
+        while (m_running[size_t(kind)] < limit) {
+            std::optional<Job> job = m_queue.take(kind, worst);
+            // Whole-location crawls trickle: one job at a time, in total.
+            if (!job && !paused() && m_backgroundRunning == 0)
+                job = m_queue.take(kind, Priority::Background);
+            if (!job)
+                break;
+            if (m_runningPaths.contains(job->path)) {
+                // Already being made: remember any extra sizes for after.
+                QList<int> &extra = m_runningPaths[job->path];
+                for (int b : job->buckets)
+                    if (!extra.contains(b))
+                        extra.append(b);
+                continue;
+            }
+            launch(*job);
+        }
+    }
+    checkIdle();
+}
+
+void Service::launch(const Job &job)
+{
+    const LocationKind kind = job.kind;
+    ++m_running[size_t(kind)];
+    if (job.priority == Priority::Background)
+        ++m_backgroundRunning;
+    m_runningPaths.insert(job.path, {});
+
+    RenderRequest request { job.path, kind, job.buckets, m_config.policy(kind).maxDecodeBytes };
+    const Priority priority = job.priority;
+    m_pools[size_t(kind)]->start([this, request, kind, priority] {
+        const RenderResult result = render(request);
+        QMetaObject::invokeMethod(this, [this, result, kind, priority] { onRendered(result, kind, priority); },
+                                  Qt::QueuedConnection);
+    });
+}
+
+void Service::onRendered(const RenderResult &result, LocationKind kind, Priority priority)
+{
+    --m_running[size_t(kind)];
+    if (priority == Priority::Background)
+        --m_backgroundRunning;
+    const QList<int> extra = m_runningPaths.take(result.path);
+
+    using O = RenderResult::Outcome;
+    switch (result.outcome) {
+    case O::Made:
+        ++m_counters.made;
+        m_index->recordDone(result.path, result.mtimeMs, result.size, result.buckets);
+        break;
+    case O::Cached:
+        ++m_counters.cached;
+        m_index->recordDone(result.path, result.mtimeMs, result.size, result.buckets);
+        break;
+    case O::Failed:
+        ++m_counters.failed;
+        m_index->recordFailure(result.path, result.mtimeMs, result.size, true, result.detail, nowSecs());
+        break;
+    case O::Error:
+        ++m_counters.errors;
+        m_index->recordFailure(result.path, result.mtimeMs, result.size, false, result.detail, nowSecs());
+        break;
+    case O::Skipped:
+        ++m_counters.skipped;
+        m_index->recordSkipped(result.path, result.mtimeMs, result.size, result.detail);
+        break;
+    case O::Gone:
+        m_index->forget(result.path);
+        break;
+    }
+
+    if (result.outcome == O::Made || result.outcome == O::Cached) {
+        for (int bucket : result.buckets)
+            Q_EMIT thumbnailReady(result.path, bucket);
+        QList<int> missing;
+        for (int b : extra)
+            if (!result.buckets.contains(b))
+                missing.append(b);
+        if (!missing.isEmpty())
+            m_queue.push(result.path, kind, Priority::Visible, missing);
+    }
+
+    pump();
+    scheduleStatus();
+}
+
+// --- crawling ------------------------------------------------------------
+
+Priority Service::watchPriority(const WatchedFolder &watch) const
+{
+    return watch.lowPriority ? Priority::Background : Priority::Watched;
+}
+
+const WatchedFolder *Service::watchFor(const QString &path) const
+{
+    const WatchedFolder *best = nullptr;
+    for (const WatchedFolder &w : m_config.watches) {
+        if (w.paused || !isUnderOrSame(path, w.path))
+            continue;
+        if (!w.recursive && path != w.path && parentOf(path) != w.path)
+            continue;
+        if (!best || w.path.size() > best->path.size())
+            best = &w;
+    }
+    return best;
+}
+
+void Service::crawlWatch(const QString &watchPath, bool verify)
+{
+    const auto watch = std::find_if(m_config.watches.cbegin(), m_config.watches.cend(),
+                                    [&](const WatchedFolder &w) { return w.path == watchPath; });
+    if (watch == m_config.watches.cend() || *m_shutdown)
+        return;
+    WatchState &ws = m_watchState[watchPath];
+    ws.kind = kindOf(watchPath);
+    if (paused() || !m_config.crawls(*watch, ws.kind) || ws.crawling)
+        return;
+    ws.crawling = true;
+    ws.cancel = std::make_shared<std::atomic<bool>>(false);
+    crawlFolder(watchPath, watch->recursive, watchPriority(*watch), m_config.sizes, watchPath, ws.cancel,
+                !verify, false);
+    scheduleStatus();
+}
+
+void Service::crawlFolder(const QString &folder, bool recursive, Priority priority, const QList<int> &buckets,
+                          const QString &watchPath, const std::shared_ptr<std::atomic<bool>> &cancel,
+                          bool useIndex, bool partial)
+{
+    ++m_crawlsRunning;
+    m_wasIdle = false;
+    m_crawlPool->start([this, folder, recursive, priority, buckets, watchPath, cancel, useIndex, partial] {
+        const CrawlResult result = crawl(folder, recursive, cancel, [&](QList<FoundFile> batch) {
+            QMetaObject::invokeMethod(this, [this, batch, priority, buckets, useIndex, cancel] {
+                onBatch(batch, priority, buckets, useIndex, cancel);
+            }, Qt::QueuedConnection);
+        });
+        QMetaObject::invokeMethod(this, [this, result, watchPath, partial] {
+            --m_crawlsRunning;
+            onCrawlDone(result, watchPath, partial);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Service::onBatch(const QList<FoundFile> &files, Priority priority, const QList<int> &buckets,
+                      bool useIndex, const std::shared_ptr<std::atomic<bool>> &cancel)
+{
+    if ((cancel && *cancel) || *m_shutdown)
+        return;
+    const qint64 now = nowSecs();
+    for (const FoundFile &file : files) {
+        if (useIndex && !m_index->needsWork(file.path, file.mtimeMs, file.size, buckets, now))
+            continue;
+        if (m_runningPaths.contains(file.path))
+            continue;
+        m_queue.push(file.path, kindOf(file.path), priority, buckets);
+    }
+    pump();
+    scheduleStatus();
+}
+
+void Service::onCrawlDone(const CrawlResult &result, const QString &watchPath, bool partial)
+{
+    if (!watchPath.isEmpty() && m_watchState.contains(watchPath)) {
+        WatchState &ws = m_watchState[watchPath];
+        const WatchedFolder *watch = nullptr;
+        for (const WatchedFolder &w : m_config.watches)
+            if (w.path == watchPath)
+                watch = &w;
+
+        if (!partial) {
+            ws.crawling = false;
+            if (!result.cancelled) {
+                ws.lastScan = nowSecs();
+                ws.files = result.files;
+                ws.error = result.error;
+                m_index->recordScan(watchPath, ws.lastScan, result.files, result.error);
+                if (result.error.isEmpty())
+                    qCInfo(lcThumbd).noquote() << "scanned" << watchPath << "-" << result.files << "files";
+                else
+                    qCWarning(lcThumbd).noquote() << "scan of" << watchPath << "failed:" << result.error;
+            }
+        } else if (watch && watch->recursive && !result.cancelled) {
+            // New subfolders appeared in a changed folder: take them in whole.
+            const QStringList watched = m_dirWatcher.directories();
+            for (const QString &sub : result.notWalked)
+                if (!watched.contains(sub))
+                    crawlFolder(sub, true, watchPriority(*watch), m_config.sizes, watchPath, ws.cancel, true, true);
+        }
+        if (ws.kind == LocationKind::Local && !result.cancelled && result.error.isEmpty())
+            watchLocalFolders(result.folders);
+    }
+    pump();
+    scheduleStatus();
+}
+
+void Service::checkPolls()
+{
+    const qint64 now = nowSecs();
+    for (const WatchedFolder &watch : std::as_const(m_config.watches)) {
+        auto it = m_watchState.find(watch.path);
+        if (it == m_watchState.end() || it->crawling)
+            continue;
+        const int minutes = m_config.policy(it->kind).pollMinutes;
+        if (minutes > 0 && now - it->lastScan >= qint64(minutes) * 60)
+            crawlWatch(watch.path, false);
+    }
+}
+
+void Service::watchLocalFolders(const QStringList &folders)
+{
+    const QStringList current = m_dirWatcher.directories();
+    QStringList add;
+    for (const QString &folder : folders)
+        if (!current.contains(folder))
+            add.append(folder);
+    const qsizetype room = kMaxLocalWatches - current.size();
+    if (add.size() > room) {
+        qCWarning(lcThumbd) << "too many local folders to watch for changes; the rest rely on the periodic rescan";
+        add = add.mid(0, qMax<qsizetype>(0, room));
+    }
+    if (!add.isEmpty())
+        m_dirWatcher.addPaths(add);
+}
+
+void Service::unwatchUnder(const QString &folder)
+{
+    QStringList remove;
+    for (const QString &dir : m_dirWatcher.directories())
+        if (isUnderOrSame(dir, folder))
+            remove.append(dir);
+    if (!remove.isEmpty())
+        m_dirWatcher.removePaths(remove);
+}
+
+void Service::onDirectoryChanged(const QString &dir)
+{
+    m_changedDirs.insert(dir);
+    m_dirDebounce.start();
+}
+
+void Service::processChangedDirs()
+{
+    const QSet<QString> dirs = std::exchange(m_changedDirs, {});
+    for (const QString &dir : dirs) {
+        const WatchedFolder *watch = watchFor(dir);
+        if (!watch || paused())
+            continue;
+        auto it = m_watchState.find(watch->path);
+        if (it == m_watchState.end() || !m_config.crawls(*watch, it->kind))
+            continue;
+        if (!it->cancel)
+            it->cancel = std::make_shared<std::atomic<bool>>(false);
+        crawlFolder(dir, false, watchPriority(*watch), m_config.sizes, watch->path, it->cancel, true, true);
+    }
+}
+
+// --- clients (windows) ---------------------------------------------------
+
+bool Service::wantedByClient(const QString &path) const
+{
+    const QString parent = parentOf(path);
+    for (const Client &c : m_clients)
+        if (c.visible.contains(path) || c.folder == parent)
+            return true;
+    return false;
+}
+
+void Service::demoteOrDrop(const QString &path)
+{
+    if (!m_queue.contains(path))
+        return;
+    const QString parent = parentOf(path);
+    for (const Client &c : std::as_const(m_clients)) {
+        if (c.visible.contains(path))
+            return;
+    }
+    for (const Client &c : std::as_const(m_clients)) {
+        if (c.folder == parent) {
+            m_queue.demote(path, Priority::OpenFolder);
+            return;
+        }
+    }
+    const WatchedFolder *watch = watchFor(path);
+    if (watch && !paused() && m_config.crawls(*watch, kindOf(path)))
+        m_queue.demote(path, watchPriority(*watch));
+    else
+        m_queue.remove(path);
+}
+
+void Service::prioritise(const QString &client, const QStringList &visible, const QString &folder, int size)
+{
+    if (*m_shutdown)
+        return;
+    const int bucket = ThumbnailCache::bucketFor(size > 0 ? size : 128);
+    Client &c = m_clients[client];
+    const QStringList oldVisible = std::exchange(c.visible, visible);
+    const QString oldFolder = c.folder;
+    c.bucket = bucket;
+
+    for (const QString &path : visible) {
+        if (m_runningPaths.contains(path)) {
+            QList<int> &extra = m_runningPaths[path];
+            if (!extra.contains(bucket))
+                extra.append(bucket);
+            continue;
+        }
+        m_queue.push(path, kindOf(path), Priority::Visible, { bucket });
+    }
+
+    if (folder != oldFolder) {
+        if (c.folderCrawl)
+            *c.folderCrawl = true;
+        c.folder = folder;
+        for (const QString &path : m_queue.pathsIn(oldFolder))
+            demoteOrDrop(path);
+        if (!folder.isEmpty()) {
+            c.folderCrawl = std::make_shared<std::atomic<bool>>(false);
+            // Not the index: an open folder is checked against the cache
+            // itself, so thumbnails someone deleted get made again.
+            crawlFolder(folder, false, Priority::OpenFolder, { bucket }, QString(), c.folderCrawl, false, false);
+        }
+    }
+
+    for (const QString &path : oldVisible)
+        if (!visible.contains(path))
+            demoteOrDrop(path);
+
+    pump();
+    scheduleStatus();
+}
+
+void Service::forgetClient(const QString &client)
+{
+    auto it = m_clients.find(client);
+    if (it == m_clients.end())
+        return;
+    const Client c = it.value();
+    m_clients.erase(it);
+    if (c.folderCrawl)
+        *c.folderCrawl = true;
+    for (const QString &path : c.visible)
+        demoteOrDrop(path);
+    if (!c.folder.isEmpty())
+        for (const QString &path : m_queue.pathsIn(c.folder))
+            demoteOrDrop(path);
+    scheduleStatus();
+    checkIdle();
+}
+
+void Service::setPaused(bool paused)
+{
+    const bool was = this->paused();
+    m_userPaused = paused;
+    if (this->paused()) {
+        for (auto &ws : m_watchState)
+            if (ws.cancel)
+                *ws.cancel = true;
+    } else if (was) {
+        for (const WatchedFolder &watch : std::as_const(m_config.watches))
+            crawlWatch(watch.path, false);
+    }
+    pump();
+    scheduleStatus();
+}
+
+void Service::scanNow()
+{
+    for (const WatchedFolder &watch : std::as_const(m_config.watches))
+        crawlWatch(watch.path, true);
+}
+
+// --- status --------------------------------------------------------------
+
+LocationKind Service::kindOf(const QString &path) const
+{
+    return m_detector.classify(path).kind;
+}
+
+void Service::refreshDetector()
+{
+    if (!m_fixedDetector)
+        m_detector = LocationDetector::fromSystem();
+}
+
+bool Service::idle() const
+{
+    int running = 0;
+    for (int r : m_running)
+        running += r;
+    if (running > 0 || m_crawlsRunning > 0)
+        return false;
+    if (paused())
+        return m_queue.count(Priority::Visible) + m_queue.count(Priority::OpenFolder) == 0;
+    return m_queue.size() == 0;
+}
+
+void Service::checkIdle()
+{
+    const bool now = idle();
+    if (now && !m_wasIdle) {
+        m_index->flush();
+        Q_EMIT becameIdle();
+    }
+    m_wasIdle = now;
+}
+
+void Service::scheduleStatus()
+{
+    if (!m_statusTimer.isActive())
+        m_statusTimer.start();
+}
+
+QJsonObject Service::status() const
+{
+    int running = 0;
+    for (int r : m_running)
+        running += r;
+    const bool crawling = m_crawlsRunning > 0;
+
+    QJsonObject byPriority;
+    for (Priority p : { Priority::Visible, Priority::OpenFolder, Priority::Watched, Priority::Background })
+        byPriority.insert(priorityName(p), m_queue.count(p));
+
+    QJsonArray watches;
+    for (const WatchedFolder &watch : m_config.watches) {
+        const WatchState ws = m_watchState.value(watch.path);
+        const LocationKind kind = m_watchState.contains(watch.path) ? ws.kind : kindOf(watch.path);
+        QJsonObject w;
+        w.insert(QStringLiteral("path"), watch.path);
+        w.insert(QStringLiteral("kind"), kindName(kind));
+        w.insert(QStringLiteral("paused"), watch.paused);
+        w.insert(QStringLiteral("precache"), m_config.crawls(watch, kind));
+        w.insert(QStringLiteral("scanning"), ws.crawling);
+        w.insert(QStringLiteral("last_scan"), ws.lastScan);
+        w.insert(QStringLiteral("files"), ws.files);
+        w.insert(QStringLiteral("queued"), int(m_queue.pathsIn(watch.path).size()));
+        if (!ws.error.isEmpty())
+            w.insert(QStringLiteral("error"), ws.error);
+        watches.append(w);
+    }
+
+    QJsonObject session;
+    session.insert(QStringLiteral("made"), m_counters.made);
+    session.insert(QStringLiteral("already_cached"), m_counters.cached);
+    session.insert(QStringLiteral("failed"), m_counters.failed);
+    session.insert(QStringLiteral("errors"), m_counters.errors);
+    session.insert(QStringLiteral("skipped"), m_counters.skipped);
+
+    QString state = QStringLiteral("idle");
+    if (paused())
+        state = QStringLiteral("paused");
+    else if (running > 0 || m_queue.size() > 0 || crawling)
+        state = QStringLiteral("working");
+
+    QJsonObject o;
+    o.insert(QStringLiteral("state"), state);
+    o.insert(QStringLiteral("paused"), paused());
+    o.insert(QStringLiteral("queued"), m_queue.size());
+    o.insert(QStringLiteral("queued_by_priority"), byPriority);
+    o.insert(QStringLiteral("running"), running);
+    o.insert(QStringLiteral("scanning"), crawling);
+    o.insert(QStringLiteral("session"), session);
+    o.insert(QStringLiteral("watches"), watches);
+    o.insert(QStringLiteral("config_path"), m_options.configPath);
+    if (!m_configError.isEmpty())
+        o.insert(QStringLiteral("config_error"), m_configError);
+    return o;
+}
+
+} // namespace crow

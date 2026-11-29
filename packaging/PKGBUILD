@@ -11,7 +11,7 @@
 # runtime claims the name only when free, so both coexist until cutover.
 
 pkgname=crow-files
-pkgver=0.1.33.r42.7654aae
+pkgver=0.1.33.r44.d2c1eec
 pkgrel=1
 pkgdesc="Crow Files: personal fork of the omanta file manager for Omarchy"
 arch=('x86_64' 'aarch64')
@@ -28,7 +28,7 @@ optdepends=('gvfs-smb: browse smb:// shares'
             'ffmpegthumbnailer: video thumbnails'
             'localsearch: full-text search'
             'sushi: Space previews')
-makedepends=('cmake' 'ninja' 'git')
+makedepends=('cmake' 'ninja' 'git' 'tomlplusplus')
 source=()
 sha256sums=()
 

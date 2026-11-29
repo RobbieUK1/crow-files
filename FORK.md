@@ -26,6 +26,7 @@ separately and never conflict with upstream merges.
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code |
+| `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
 
 ## Files added by the fork
 
@@ -36,11 +37,23 @@ separately and never conflict with upstream merges.
 | `docs/SPEC.md` | The Crow Files spec (v2) |
 | `crow/CMakeLists.txt` | Builds everything below; tests are registered here too |
 | `crow/common/LocationDetector.*` | Local / NAS / Drive detection from mountinfo + rclone.conf (shared code) |
-| `crow/thumbd/main.cpp` | `crow-thumbd` (step 1: `--classify`, `--mounts` diagnostics only) |
+| `crow/common/CrowPaths.h` | Fork config/data paths and D-Bus names |
+| `crow/thumbd/main.cpp` | `crow-thumbd`: the service, plus `--status`, `--pause`, `--resume`, `--scan-now`, `--classify`, `--mounts` |
+| `crow/thumbd/Service.*` | Queue, worker pools per location, watched folders, polling, local change watching |
+| `crow/thumbd/JobQueue.*` | Priority queue (visible > open folder > watched > background) |
+| `crow/thumbd/Renderer.*` | Sources: valid cache entry, then full decode (via omanta's `ThumbnailCache`, compiled in unchanged) |
+| `crow/thumbd/Crawler.*` | Folder walking on worker threads |
+| `crow/thumbd/Index.*` | `~/.local/share/crow-files/index.sqlite`: done / failed / retry-with-backoff, scan times |
+| `crow/thumbd/LocationsConfig.*` | `~/.config/crow-files/locations.toml` (toml++), with line-numbered errors |
+| `crow/thumbd/DBusApi.*` | Session-bus interface `io.github.RobbieUK1.CrowFiles.Thumbd` |
+| `crow/packaging/*.in` | systemd user unit and D-Bus activation file for `crow-thumbd` |
 | `crow/tools/crow-slowfs.cpp` | Slow-storage simulator (FUSE): latency, failures, offline, hung. Test tool, not installed |
 | `bin/crow-slow-demo` | Mounts a fake slow drive of generated pictures for hands-on testing |
 | `tests/crow/tst_locationdetector.cpp` | Location detection tests (made-up mount tables only) |
 | `tests/crow/tst_slowfs.cpp` | Simulator tests (temp directory only; skipped without FUSE) |
+| `tests/crow/tst_jobqueue.cpp`, `tst_locationsconfig.cpp`, `tst_thumbindex.cpp` | Unit tests for the queue, config and index |
+| `tests/crow/tst_thumbd.cpp` | Service end to end on generated pictures (including over crow-slowfs) |
+| `tests/crow/tst_thumbd_cli.sh` | The real `crow-thumbd` process on a private D-Bus session |
 
 ## Converted to size tokens (phase 3)
 

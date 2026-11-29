@@ -1,14 +1,173 @@
 // crow-files: crow-thumbd, the background thumbnail service (spec: "Thumbnail
-// service"). Phase 1 step 1 only has the diagnostic commands; the service
-// itself arrives in step 2.
+// service").
+//
+//   crow-thumbd                 run the service (systemd starts it)
+//   crow-thumbd --status        what it is doing, in plain words
+//   crow-thumbd --status-json   the same, as JSON
+//   crow-thumbd --pause | --resume | --scan-now
+//   crow-thumbd --classify PATH... | --mounts   storage diagnostics
 
+#include "CrowPaths.h"
+#include "DBusApi.h"
 #include "LocationDetector.h"
+#include "Service.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSocketNotifier>
 #include <QTextStream>
+
+#include <csignal>
+#include <sys/socket.h>
+#include <unistd.h>
+
+namespace {
+
+int g_signalPipe[2] = { -1, -1 };
+
+void onSignal(int)
+{
+    const char byte = 1;
+    [[maybe_unused]] auto n = ::write(g_signalPipe[1], &byte, 1);
+}
+
+QString tildePath(const QString &path)
+{
+    const QString home = QDir::homePath();
+    return path.startsWith(home + QLatin1Char('/')) ? QStringLiteral("~") + path.mid(home.size()) : path;
+}
+
+QString ago(qint64 secs)
+{
+    if (secs <= 0)
+        return QStringLiteral("never scanned");
+    const qint64 d = QDateTime::currentSecsSinceEpoch() - secs;
+    if (d < 60)
+        return QStringLiteral("scanned just now");
+    if (d < 3600)
+        return QStringLiteral("scanned %1 min ago").arg(d / 60);
+    if (d < 86400)
+        return QStringLiteral("scanned %1 h ago").arg(d / 3600);
+    return QStringLiteral("scanned %1 days ago").arg(d / 86400);
+}
+
+void printStatus(QTextStream &out, const QJsonObject &s)
+{
+    const QJsonObject q = s.value(QStringLiteral("queued_by_priority")).toObject();
+    const QJsonObject n = s.value(QStringLiteral("session")).toObject();
+    out << "Crow Files thumbnails: " << s.value(QStringLiteral("state")).toString()
+        << (s.value(QStringLiteral("scanning")).toBool() ? " (scanning folders)" : "") << '\n';
+    out << "  Waiting: " << s.value(QStringLiteral("queued")).toInt()
+        << " (on screen " << q.value(QStringLiteral("visible")).toInt()
+        << ", open folders " << q.value(QStringLiteral("open_folder")).toInt()
+        << ", watched " << q.value(QStringLiteral("watched")).toInt()
+        << ", background " << q.value(QStringLiteral("background")).toInt() << ")"
+        << "   Working on: " << s.value(QStringLiteral("running")).toInt() << '\n';
+    out << "  Since start: " << n.value(QStringLiteral("made")).toInteger() << " made, "
+        << n.value(QStringLiteral("already_cached")).toInteger() << " already cached, "
+        << n.value(QStringLiteral("skipped")).toInteger() << " skipped, "
+        << n.value(QStringLiteral("failed")).toInteger() << " failed, "
+        << n.value(QStringLiteral("errors")).toInteger() << " read errors\n";
+
+    const QJsonArray watches = s.value(QStringLiteral("watches")).toArray();
+    if (watches.isEmpty()) {
+        out << "  No watched folders yet. Add one in the settings file below.\n";
+    } else {
+        out << "  Watched folders:\n";
+        for (const QJsonValue &v : watches) {
+            const QJsonObject w = v.toObject();
+            out << "    " << tildePath(w.value(QStringLiteral("path")).toString())
+                << "  [" << w.value(QStringLiteral("kind")).toString() << "]  ";
+            if (w.value(QStringLiteral("paused")).toBool())
+                out << "paused";
+            else if (!w.value(QStringLiteral("precache")).toBool())
+                out << "not pre-cached (set precache = true to crawl it)";
+            else if (w.value(QStringLiteral("scanning")).toBool())
+                out << "scanning now...";
+            else
+                out << w.value(QStringLiteral("files")).toInt() << " pictures/videos, "
+                    << ago(w.value(QStringLiteral("last_scan")).toInteger());
+            if (w.contains(QStringLiteral("error")))
+                out << "  PROBLEM: " << w.value(QStringLiteral("error")).toString();
+            out << '\n';
+        }
+    }
+    out << "  Settings: " << tildePath(s.value(QStringLiteral("config_path")).toString()) << '\n';
+    if (s.contains(QStringLiteral("config_error")))
+        out << "  SETTINGS PROBLEM (using the last good settings): "
+            << s.value(QStringLiteral("config_error")).toString() << '\n';
+}
+
+int runClient(const QString &method, const QVariantList &args, QString *reply)
+{
+    QDBusInterface iface(QString::fromLatin1(crow::kThumbdService), QString::fromLatin1(crow::kThumbdPath),
+                         QString::fromLatin1(crow::kThumbdInterface), QDBusConnection::sessionBus());
+    iface.setTimeout(5000);
+    const QDBusMessage message = iface.callWithArgumentList(QDBus::Block, method, args);
+    if (message.type() == QDBusMessage::ErrorMessage) {
+        QTextStream(stderr) << "crow-thumbd is not running (" << message.errorMessage() << ").\n"
+                            << "Start it with: systemctl --user start crow-thumbd\n";
+        return 1;
+    }
+    if (reply && !message.arguments().isEmpty())
+        *reply = message.arguments().constFirst().toString();
+    return 0;
+}
+
+int runService(QCoreApplication &app)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        QTextStream(stderr) << "crow-thumbd: no session bus\n";
+        return 1;
+    }
+
+    crow::Service service({});
+    crow::DBusApi api(&service);
+    if (!bus.registerObject(QString::fromLatin1(crow::kThumbdPath), &api,
+                            QDBusConnection::ExportScriptableContents)) {
+        QTextStream(stderr) << "crow-thumbd: could not register on the bus\n";
+        return 1;
+    }
+    if (!bus.registerService(QString::fromLatin1(crow::kThumbdService))) {
+        QTextStream(stderr) << "crow-thumbd: already running\n";
+        return 0;
+    }
+
+    // SIGTERM/SIGINT end the event loop cleanly, via a pipe so nothing
+    // unsafe runs inside the handler.
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, g_signalPipe) == 0) {
+        auto *notifier = new QSocketNotifier(g_signalPipe[0], QSocketNotifier::Read, &app);
+        QObject::connect(notifier, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
+        std::signal(SIGTERM, onSignal);
+        std::signal(SIGINT, onSignal);
+    }
+
+    service.start();
+    QTextStream(stderr) << "crow-thumbd " << QCoreApplication::applicationVersion() << " running; settings in "
+                        << crow::locationsConfigPath() << '\n';
+    const int code = app.exec();
+
+    bus.unregisterService(QString::fromLatin1(crow::kThumbdService));
+    if (!service.shutdown(3000)) {
+        // A worker is stuck on a hung mount; don't wait for it.
+        QTextStream(stderr) << "crow-thumbd: a job is stuck on unreachable storage; exiting anyway\n";
+        ::_exit(code);
+    }
+    return code;
+}
+
+} // namespace
 
 int main(int argc, char **argv)
 {
@@ -17,43 +176,70 @@ int main(int argc, char **argv)
     QCoreApplication::setApplicationVersion(QStringLiteral(CROW_VERSION));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Crow Files background thumbnail service."));
+    parser.setApplicationDescription(QStringLiteral(
+        "Crow Files background thumbnail service. With no options, runs the service."));
     parser.addHelpOption();
     parser.addVersionOption();
+    const QCommandLineOption status(QStringLiteral("status"), QStringLiteral("Show what the service is doing."));
+    const QCommandLineOption statusJson(QStringLiteral("status-json"), QStringLiteral("The same, as JSON."));
+    const QCommandLineOption pause(QStringLiteral("pause"), QStringLiteral("Pause background caching."));
+    const QCommandLineOption resume(QStringLiteral("resume"), QStringLiteral("Resume background caching."));
+    const QCommandLineOption scanNow(QStringLiteral("scan-now"),
+        QStringLiteral("Re-check every watched folder now, against the cache itself."));
     const QCommandLineOption classify(QStringLiteral("classify"),
         QStringLiteral("Say what kind of storage each PATH is on (local, nas or drive)."));
     const QCommandLineOption mounts(QStringLiteral("mounts"),
         QStringLiteral("List every mount that is not a local disk."));
-    parser.addOption(classify);
-    parser.addOption(mounts);
+    parser.addOptions({ status, statusJson, pause, resume, scanNow, classify, mounts });
     parser.addPositionalArgument(QStringLiteral("paths"), QStringLiteral("Paths for --classify."),
                                  QStringLiteral("[PATH...]"));
     parser.process(app);
 
     QTextStream out(stdout);
-    const crow::LocationDetector detector = crow::LocationDetector::fromSystem();
 
-    if (parser.isSet(classify)) {
-        const QStringList paths = parser.positionalArguments();
-        if (paths.isEmpty()) {
-            QTextStream(stderr) << "crow-thumbd: --classify needs at least one path\n";
-            return 2;
-        }
-        for (const QString &raw : paths) {
-            // Absolute without touching the file: stat() on a dead mount hangs.
-            const QString path = raw.contains(QLatin1String("://"))
-                ? raw : QFileInfo(raw).absoluteFilePath();
-            const crow::LocationInfo info = detector.classify(path);
-            out << path << '\n'
-                << "  kind:  " << crow::kindName(info.kind) << '\n'
-                << "  what:  " << info.description << '\n';
-            if (!info.mountPoint.isEmpty())
-                out << "  mount: " << info.mountPoint << '\n';
-        }
+    if (parser.isSet(status) || parser.isSet(statusJson)) {
+        QString json;
+        if (int rc = runClient(QStringLiteral("Status"), {}, &json))
+            return rc;
+        if (parser.isSet(statusJson))
+            out << json << '\n';
+        else
+            printStatus(out, QJsonDocument::fromJson(json.toUtf8()).object());
+        return 0;
+    }
+    if (parser.isSet(pause) || parser.isSet(resume)) {
+        if (int rc = runClient(QStringLiteral("SetPaused"), { parser.isSet(pause) }, nullptr))
+            return rc;
+        out << (parser.isSet(pause) ? "Paused background caching.\n" : "Resumed background caching.\n");
+        return 0;
+    }
+    if (parser.isSet(scanNow)) {
+        if (int rc = runClient(QStringLiteral("ScanNow"), {}, nullptr))
+            return rc;
+        out << "Re-checking watched folders now.\n";
         return 0;
     }
 
-    if (parser.isSet(mounts)) {
+    if (parser.isSet(classify) || parser.isSet(mounts)) {
+        const crow::LocationDetector detector = crow::LocationDetector::fromSystem();
+        if (parser.isSet(classify)) {
+            const QStringList paths = parser.positionalArguments();
+            if (paths.isEmpty()) {
+                QTextStream(stderr) << "crow-thumbd: --classify needs at least one path\n";
+                return 2;
+            }
+            for (const QString &raw : paths) {
+                // Absolute without touching the file: stat() on a dead mount hangs.
+                const QString path = raw.contains(QLatin1String("://")) ? raw : QFileInfo(raw).absoluteFilePath();
+                const crow::LocationInfo info = detector.classify(path);
+                out << path << '\n'
+                    << "  kind:  " << crow::kindName(info.kind) << '\n'
+                    << "  what:  " << info.description << '\n';
+                if (!info.mountPoint.isEmpty())
+                    out << "  mount: " << info.mountPoint << '\n';
+            }
+            return 0;
+        }
         bool any = false;
         for (const crow::MountEntry &mount : detector.mounts()) {
             const crow::LocationInfo info = detector.classify(mount.mountPoint);
@@ -66,21 +252,23 @@ int main(int argc, char **argv)
                     const QString path = mount.mountPoint + QLatin1Char('/') + share;
                     const crow::LocationInfo shareInfo = detector.classify(path);
                     any = true;
-                    out << crow::kindName(shareInfo.kind).leftJustified(6) << path
-                        << "  (" << shareInfo.description << ")\n";
+                    out << crow::kindName(shareInfo.kind).leftJustified(6) << path << "  ("
+                        << shareInfo.description << ")\n";
                 }
                 continue;
             }
             if (info.kind == crow::LocationKind::Local)
                 continue;
             any = true;
-            out << crow::kindName(info.kind).leftJustified(6) << mount.mountPoint
-                << "  (" << info.description << ")\n";
+            out << crow::kindName(info.kind).leftJustified(6) << mount.mountPoint << "  (" << info.description
+                << ")\n";
         }
         if (!any)
             out << "No network or Drive mounts found.\n";
         return 0;
     }
 
-    parser.showHelp(1);
+    if (!parser.positionalArguments().isEmpty())
+        parser.showHelp(2);
+    return runService(app);
 }

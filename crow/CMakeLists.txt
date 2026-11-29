@@ -13,10 +13,42 @@ target_compile_definitions(crow_common PUBLIC QT_NO_KEYWORDS)
 target_link_libraries(crow_common PUBLIC Qt6::Core)
 set_target_properties(crow_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+find_package(Qt6 6.5 REQUIRED COMPONENTS Sql QmlIntegration)
+find_package(tomlplusplus 3.4 REQUIRED)
+
+# crow-thumbd's logic, as a library so the tests drive the real thing.
+# omanta's ThumbnailCache is compiled in from src/ unchanged: it pulls in Qt
+# Quick (for the image provider class in the same file), but no window or
+# QML engine is ever created.
+add_library(crow_thumbd_core STATIC
+    thumbd/Crawler.cpp thumbd/Crawler.h
+    thumbd/DBusApi.cpp thumbd/DBusApi.h
+    thumbd/Index.cpp thumbd/Index.h
+    thumbd/JobQueue.cpp thumbd/JobQueue.h
+    thumbd/LocationsConfig.cpp thumbd/LocationsConfig.h
+    thumbd/Renderer.cpp thumbd/Renderer.h
+    thumbd/Service.cpp thumbd/Service.h
+    ${CMAKE_SOURCE_DIR}/src/ThumbnailProvider.cpp
+    ${CMAKE_SOURCE_DIR}/src/ThumbnailProvider.h
+)
+set_target_properties(crow_thumbd_core PROPERTIES AUTOMOC ON)
+target_include_directories(crow_thumbd_core PUBLIC thumbd ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(crow_thumbd_core PUBLIC
+    crow_common Qt6::Core Qt6::Gui Qt6::Quick Qt6::QmlIntegration Qt6::Sql Qt6::DBus
+    PkgConfig::GIO tomlplusplus::tomlplusplus)
+
 qt_add_executable(crow-thumbd thumbd/main.cpp)
 target_compile_definitions(crow-thumbd PRIVATE CROW_VERSION="${PROJECT_VERSION}")
-target_link_libraries(crow-thumbd PRIVATE crow_common)
+target_link_libraries(crow-thumbd PRIVATE crow_thumbd_core)
 install(TARGETS crow-thumbd RUNTIME DESTINATION bin)
+
+# Starts with the session (systemd), or on first use (D-Bus activation).
+configure_file(packaging/crow-thumbd.service.in crow-thumbd.service @ONLY)
+configure_file(packaging/io.github.RobbieUK1.CrowFiles.Thumbd.service.in
+               io.github.RobbieUK1.CrowFiles.Thumbd.service @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/crow-thumbd.service DESTINATION lib/systemd/user)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.RobbieUK1.CrowFiles.Thumbd.service
+        DESTINATION share/dbus-1/services)
 
 # Test tool only: never installed.
 if(FUSE3_FOUND)
@@ -34,6 +66,25 @@ if(OMANTA_BUILD_TESTS)
     endfunction()
 
     crow_test(tst_locationdetector)
+    crow_test(tst_jobqueue)
+    target_link_libraries(tst_jobqueue PRIVATE crow_thumbd_core)
+    crow_test(tst_locationsconfig)
+    target_link_libraries(tst_locationsconfig PRIVATE crow_thumbd_core)
+    crow_test(tst_thumbindex)
+    target_link_libraries(tst_thumbindex PRIVATE crow_thumbd_core)
+    crow_test(tst_thumbd)
+    target_link_libraries(tst_thumbd PRIVATE crow_thumbd_core)
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    if(DBUS_RUN_SESSION)
+        add_test(NAME tst_thumbd_cli
+                 COMMAND ${DBUS_RUN_SESSION} -- sh ${CMAKE_SOURCE_DIR}/tests/crow/tst_thumbd_cli.sh
+                         $<TARGET_FILE:crow-thumbd>)
+        set_tests_properties(tst_thumbd_cli PROPERTIES TIMEOUT 60)
+    endif()
+    if(FUSE3_FOUND)
+        target_compile_definitions(tst_thumbd PRIVATE CROW_SLOWFS_BIN="$<TARGET_FILE:crow-slowfs>")
+        add_dependencies(tst_thumbd crow-slowfs)
+    endif()
 
     if(FUSE3_FOUND)
         crow_test(tst_slowfs)

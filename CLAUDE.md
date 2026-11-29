@@ -55,6 +55,8 @@ Omarchy. Read **docs/SPEC.md** and **FORK.md** at the start of every session.
 | Sanitizer run | `./bin/test-sanitizers` |
 | Run the dev build | `./build/omanta` |
 | Build and install the package | `cd packaging && makepkg -si` |
+| Thumbnail service status | `crow-thumbd --status` (`--pause`, `--resume`, `--scan-now`) |
+| Service logs | `journalctl --user -u crow-thumbd` |
 | Where is a path? (local/nas/drive) | `./build/crow/crow-thumbd --classify PATH` |
 | Fake slow drive for testing | `./bin/crow-slow-demo` (`offline`, `hang`, `stop`) |
 | Switch default file manager | `omanta-switch omanta` / `omanta-switch nautilus` |

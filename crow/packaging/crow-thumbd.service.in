@@ -1,0 +1,19 @@
+[Unit]
+Description=Crow Files background thumbnails
+Documentation=https://github.com/RobbieUK1/crow-files
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=io.github.RobbieUK1.CrowFiles.Thumbd
+ExecStart=@CMAKE_INSTALL_PREFIX@/bin/crow-thumbd
+Restart=on-failure
+RestartSec=10
+# Background work: stay out of the way of everything else.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target
