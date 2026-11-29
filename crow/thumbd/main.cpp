@@ -6,6 +6,7 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QTextStream>
 
@@ -56,8 +57,21 @@ int main(int argc, char **argv)
         bool any = false;
         for (const crow::MountEntry &mount : detector.mounts()) {
             const crow::LocationInfo info = detector.classify(mount.mountPoint);
-            // gvfs's FUSE root holds many shares; show it so they can be seen.
-            if (info.kind == crow::LocationKind::Local && mount.fsType != QLatin1String("fuse.gvfsd-fuse"))
+            // gvfs's FUSE root is one mount holding every share opened in
+            // the file manager, each as a subfolder. Listing that root only
+            // asks gvfsd what is connected; it does not touch the shares.
+            if (mount.fsType == QLatin1String("fuse.gvfsd-fuse")) {
+                const QStringList shares = QDir(mount.mountPoint).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+                for (const QString &share : shares) {
+                    const QString path = mount.mountPoint + QLatin1Char('/') + share;
+                    const crow::LocationInfo shareInfo = detector.classify(path);
+                    any = true;
+                    out << crow::kindName(shareInfo.kind).leftJustified(6) << path
+                        << "  (" << shareInfo.description << ")\n";
+                }
+                continue;
+            }
+            if (info.kind == crow::LocationKind::Local)
                 continue;
             any = true;
             out << crow::kindName(info.kind).leftJustified(6) << mount.mountPoint
