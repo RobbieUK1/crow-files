@@ -308,3 +308,4 @@ The total is about 4–5 months full-time. The fork is usable from phase 0 onwar
 - [ ] Should the app also manage the rclone mount itself (start, stop, flags), or only detect it?
 - [ ] Should the fork install in place of omanta (simplest) or alongside it?
 - [ ] How often should upstream omanta be merged: every release, or monthly?
+- [ ] Top bar: this machine runs Omarchy's own bar, not Waybar (Waybar is not installed). Decide in phase 1 step 6 whether the status module targets the Omarchy bar instead.

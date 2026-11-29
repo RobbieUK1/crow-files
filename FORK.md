@@ -25,6 +25,7 @@ separately and never conflict with upstream merges.
 | `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta |
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
+| `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code |
 
 ## Files added by the fork
 
@@ -33,6 +34,13 @@ separately and never conflict with upstream merges.
 | `FORK.md` | This list |
 | `CLAUDE.md` | Rules for AI agents working in this repo |
 | `docs/SPEC.md` | The Crow Files spec (v2) |
+| `crow/CMakeLists.txt` | Builds everything below; tests are registered here too |
+| `crow/common/LocationDetector.*` | Local / NAS / Drive detection from mountinfo + rclone.conf (shared code) |
+| `crow/thumbd/main.cpp` | `crow-thumbd` (step 1: `--classify`, `--mounts` diagnostics only) |
+| `crow/tools/crow-slowfs.cpp` | Slow-storage simulator (FUSE): latency, failures, offline, hung. Test tool, not installed |
+| `bin/crow-slow-demo` | Mounts a fake slow drive of generated pictures for hands-on testing |
+| `tests/crow/tst_locationdetector.cpp` | Location detection tests (made-up mount tables only) |
+| `tests/crow/tst_slowfs.cpp` | Simulator tests (temp directory only; skipped without FUSE) |
 
 ## Converted to size tokens (phase 3)
 

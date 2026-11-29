@@ -1,0 +1,153 @@
+// crow-files: location detection, from made-up mount tables only.
+
+#include "LocationDetector.h"
+
+#include <QTest>
+
+using crow::LocationDetector;
+using crow::LocationKind;
+
+namespace {
+
+// Shaped like real /proc/self/mountinfo lines, including optional fields and
+// an escaped space.
+const QByteArray kMountInfo =
+    "22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw\n"
+    "30 22 0:40 / /home rw,relatime shared:2 - btrfs /dev/nvme0n1p3 rw\n"
+    "918 30 0:142 / /home/me/GoogleDrive rw,nosuid,nodev,relatime shared:893 - fuse.rclone gdrive: rw,user_id=1000\n"
+    "919 30 0:143 / /home/me/Drive\\040Photos rw shared:894 - fuse.rclone gdrive-photos:eBay/Photos rw\n"
+    "920 30 0:144 / /home/me/Backup rw shared:895 - fuse.rclone b2:bucket rw\n"
+    "921 30 0:145 / /home/me/Aliased rw shared:896 - fuse.rclone shortcut: rw\n"
+    "922 30 0:146 / /home/me/Secret rw shared:897 - fuse.rclone secret: rw\n"
+    "923 22 0:50 / /mnt/nas rw shared:5 - cifs //ugreen.local/photos rw\n"
+    "924 22 0:51 / /mnt/nfs rw shared:6 - nfs4 ugreen.local:/volume1/media rw\n"
+    "925 22 0:52 / /run/user/1000/gvfs rw shared:7 - fuse.gvfsd-fuse gvfsd-fuse rw\n"
+    "926 22 0:53 / /tmp/slow rw shared:8 - fuse.crow-slowfs crow-slowfs rw\n"
+    "927 923 0:54 / /mnt/nas/usb rw shared:9 - ext4 /dev/sdb1 rw\n"
+    "garbage line without enough fields\n";
+
+const QByteArray kRcloneConf =
+    "[gdrive]\n"
+    "type = drive\n"
+    "client_id = abc.apps.googleusercontent.com\n"
+    "token = {\"access_token\":\"never-read-here\"}\n"
+    "\n"
+    "[gdrive-photos]\n"
+    "type = drive\n"
+    "\n"
+    "[b2]\n"
+    "type = b2\n"
+    "\n"
+    "# a comment\n"
+    "[shortcut]\n"
+    "type = alias\n"
+    "remote = gdrive:Shared\n"
+    "\n"
+    "[secret]\n"
+    "type = crypt\n"
+    "remote = gdrive:enc\n"
+    "\n"
+    "[loop1]\n"
+    "type = alias\n"
+    "remote = loop2:\n"
+    "[loop2]\n"
+    "type = alias\n"
+    "remote = loop1:\n";
+
+LocationDetector detector()
+{
+    return LocationDetector::fromText(kMountInfo, kRcloneConf);
+}
+
+} // namespace
+
+class TestLocationDetector : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void parsesMountInfo()
+    {
+        const auto mounts = LocationDetector::parseMountInfo(kMountInfo);
+        QCOMPARE(mounts.size(), 12); // the garbage line is skipped
+        QCOMPARE(mounts.at(2).fsType, QStringLiteral("fuse.rclone"));
+        QCOMPARE(mounts.at(2).source, QStringLiteral("gdrive:"));
+        QCOMPARE(mounts.at(3).mountPoint, QStringLiteral("/home/me/Drive Photos"));
+    }
+
+    void parsesRcloneTypesAndFollowsAliases()
+    {
+        const auto types = LocationDetector::parseRcloneTypes(kRcloneConf);
+        QCOMPARE(types.value(QStringLiteral("gdrive")), QStringLiteral("drive"));
+        QCOMPARE(types.value(QStringLiteral("b2")), QStringLiteral("b2"));
+        QCOMPARE(types.value(QStringLiteral("shortcut")), QStringLiteral("drive"));
+        QCOMPARE(types.value(QStringLiteral("secret")), QStringLiteral("crypt"));
+        // An alias loop must terminate rather than hang.
+        QCOMPARE(types.value(QStringLiteral("loop1")), QStringLiteral("alias"));
+    }
+
+    void classifies_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<QString>("remote");
+
+        QTest::newRow("root") << "/etc/hosts" << int(LocationKind::Local) << "";
+        QTest::newRow("home") << "/home/me/Pictures/a.jpg" << int(LocationKind::Local) << "";
+        QTest::newRow("drive mount point") << "/home/me/GoogleDrive" << int(LocationKind::Drive) << "gdrive";
+        QTest::newRow("drive file") << "/home/me/GoogleDrive/eBay/x.jpg" << int(LocationKind::Drive) << "gdrive";
+        QTest::newRow("prefix is not a parent") << "/home/me/GoogleDriveBackup/x" << int(LocationKind::Local) << "";
+        QTest::newRow("escaped space") << "/home/me/Drive Photos/1.jpg" << int(LocationKind::Drive) << "gdrive-photos";
+        QTest::newRow("other rclone backend") << "/home/me/Backup/f" << int(LocationKind::Nas) << "b2";
+        QTest::newRow("alias of drive") << "/home/me/Aliased/f" << int(LocationKind::Drive) << "shortcut";
+        QTest::newRow("crypt over drive") << "/home/me/Secret/f" << int(LocationKind::Nas) << "secret";
+        QTest::newRow("cifs") << "/mnt/nas/2024/a.jpg" << int(LocationKind::Nas) << "ugreen.local";
+        QTest::newRow("local disk inside nas mount") << "/mnt/nas/usb/a" << int(LocationKind::Local) << "";
+        QTest::newRow("nfs") << "/mnt/nfs/film.mkv" << int(LocationKind::Nas) << "ugreen.local";
+        QTest::newRow("gvfs smb") << "/run/user/1000/gvfs/smb-share:server=ugreen.local,share=photos/a.jpg"
+                                  << int(LocationKind::Nas) << "ugreen.local";
+        QTest::newRow("gvfs mtp") << "/run/user/1000/gvfs/mtp:host=Phone/DCIM" << int(LocationKind::Local) << "Phone";
+        QTest::newRow("gvfs google") << "/run/user/1000/gvfs/google-drive:host=gmail.com,user=me/x"
+                                     << int(LocationKind::Drive) << "gmail.com";
+        QTest::newRow("slowfs") << "/tmp/slow/a.jpg" << int(LocationKind::Nas) << "crow-slowfs";
+        QTest::newRow("smb uri") << "smb://ugreen.local/photos/a.jpg" << int(LocationKind::Nas) << "ugreen.local";
+        QTest::newRow("sftp uri") << "sftp://box/home" << int(LocationKind::Nas) << "box";
+        QTest::newRow("file uri") << "file:///home/me/GoogleDrive/a" << int(LocationKind::Drive) << "gdrive";
+        QTest::newRow("trash uri") << "trash:///" << int(LocationKind::Local) << "";
+        QTest::newRow("dot-dot") << "/home/me/GoogleDrive/../Pictures" << int(LocationKind::Local) << "";
+    }
+
+    void classifies()
+    {
+        QFETCH(QString, path);
+        QFETCH(int, kind);
+        QFETCH(QString, remote);
+        const crow::LocationInfo info = detector().classify(path);
+        QCOMPARE(int(info.kind), kind);
+        QCOMPARE(info.remote, remote);
+        QVERIFY(!info.description.isEmpty());
+    }
+
+    void rcloneRemotePath()
+    {
+        const auto info = detector().classify(QStringLiteral("/home/me/Drive Photos/1.jpg"));
+        QCOMPARE(info.mountPoint, QStringLiteral("/home/me/Drive Photos"));
+        QCOMPARE(info.remotePath, QStringLiteral("eBay/Photos"));
+    }
+
+    void unknownRemoteIsNetwork()
+    {
+        const auto d = LocationDetector::fromText(
+            "1 0 0:1 / /x rw - fuse.rclone mystery: rw\n", QByteArray());
+        QCOMPARE(int(d.classify(QStringLiteral("/x/y")).kind), int(LocationKind::Nas));
+    }
+
+    void emptyTablesMeanLocal()
+    {
+        const auto d = LocationDetector::fromText(QByteArray(), QByteArray());
+        QCOMPARE(int(d.classify(QStringLiteral("/anything")).kind), int(LocationKind::Local));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestLocationDetector)
+#include "tst_locationdetector.moc"

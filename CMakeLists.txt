@@ -177,3 +177,6 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.freedesktop.impl.portal.desktop.om
         DESTINATION share/dbus-1/services)
 install(FILES packaging/portal/omanta.portal DESTINATION share/xdg-desktop-portal/portals)
 install(FILES packaging/portal/omanta-picker.desktop DESTINATION share/applications)
+
+# crow-files: the fork's own targets (crow-thumbd, tools, tests).
+add_subdirectory(crow)

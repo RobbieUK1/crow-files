@@ -1,0 +1,82 @@
+#!/usr/bin/env sh
+# crow-files: mount a fake "slow network drive" full of test pictures, to see
+# how the file manager behaves on slow storage. Nothing real is touched: the
+# pictures are generated into a temporary folder.
+#
+#   ./bin/crow-slow-demo            start (300 ms delay per file operation)
+#   ./bin/crow-slow-demo offline    make the fake drive "disconnect" (again to reconnect)
+#   ./bin/crow-slow-demo hang       make it freeze like a dead NAS (again to unfreeze)
+#   ./bin/crow-slow-demo stop       unmount and delete everything
+#
+# LATENCY=800 ./bin/crow-slow-demo  for an even slower drive.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+BASE="${XDG_RUNTIME_DIR:-/tmp}/crow-slow-demo"
+MNT="$BASE/Slow Drive"
+PIDFILE="$BASE/pid"
+SLOWFS="$ROOT/build/crow/crow-slowfs"
+
+running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+
+case "${1:-start}" in
+start)
+    if running; then
+        echo "Already running. The fake drive is at: $MNT"
+        exit 0
+    fi
+    [ -x "$SLOWFS" ] || "$ROOT/bin/build" --target crow-slowfs
+    mkdir -p "$BASE/backing/Photos" "$MNT"
+    if [ ! -f "$BASE/backing/Photos/photo-001.jpg" ]; then
+        echo "Making 60 test pictures..."
+        i=1
+        while [ $i -le 60 ]; do
+            n=$(printf %03d $i)
+            magick -size 1600x1200 "plasma:" -pointsize 160 -fill white \
+                -gravity center -annotate 0 "$n" "$BASE/backing/Photos/photo-$n.jpg"
+            i=$((i + 1))
+        done
+    fi
+    "$SLOWFS" "$BASE/backing" "$MNT" --latency="${LATENCY:-300}" --bandwidth=2048 -f &
+    echo $! > "$PIDFILE"
+    sleep 1
+    echo "Fake slow drive mounted at:"
+    echo "  $MNT"
+    echo "Open it with:  omanta \"$MNT\""
+    ;;
+offline)
+    running || { echo "Not running."; exit 1; }
+    kill -USR1 "$(cat "$PIDFILE")"
+    if [ -f "$BASE/offline" ]; then rm "$BASE/offline"; echo "Reconnected."
+    else touch "$BASE/offline"; echo "Now offline. Run '$0 offline' again to reconnect."; fi
+    ;;
+hang)
+    running || { echo "Not running."; exit 1; }
+    kill -USR2 "$(cat "$PIDFILE")"
+    if [ -f "$BASE/frozen" ]; then rm "$BASE/frozen"; echo "Unfrozen."
+    else touch "$BASE/frozen"; echo "Now frozen. Run '$0 hang' again to unfreeze."; fi
+    ;;
+stop)
+    if running; then
+        # Unfreeze first, so nothing waiting on the drive stays stuck.
+        [ -f "$BASE/frozen" ] && kill -USR2 "$(cat "$PIDFILE")" && rm -f "$BASE/frozen"
+        kill "$(cat "$PIDFILE")" 2>/dev/null || true
+        sleep 1
+    fi
+    if grep -q crow-slow-demo /proc/self/mountinfo; then
+        fusermount3 -uz "$MNT" 2>/dev/null || true
+        sleep 1
+    fi
+    # Never delete while still mounted: that would reach into the fake drive.
+    if grep -q crow-slow-demo /proc/self/mountinfo; then
+        echo "Could not unmount $MNT; leaving files in place." >&2
+        exit 1
+    fi
+    rm -rf "$BASE"
+    echo "Stopped and cleaned up."
+    ;;
+*)
+    sed -n '2,12p' "$0"
+    exit 2
+    ;;
+esac

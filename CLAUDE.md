@@ -39,6 +39,13 @@ Omarchy. Read **docs/SPEC.md** and **FORK.md** at the start of every session.
 - Keep the GitHub repo (RobbieUK1/crow-files) private until release. Don't
   send changes upstream unless the owner asks.
 
+## Code layout
+
+- Fork code lives in `crow/` (built by `crow/CMakeLists.txt`); its tests in
+  `tests/crow/`. omanta's code stays in `src/`, `qml/`, `tests/`.
+- Use `crow-slowfs` (or `bin/crow-slow-demo`) for anything that needs slow,
+  failing or offline storage. It mounts a temp folder, never real data.
+
 ## Commands
 
 | What | Command |
@@ -48,4 +55,6 @@ Omarchy. Read **docs/SPEC.md** and **FORK.md** at the start of every session.
 | Sanitizer run | `./bin/test-sanitizers` |
 | Run the dev build | `./build/omanta` |
 | Build and install the package | `cd packaging && makepkg -si` |
+| Where is a path? (local/nas/drive) | `./build/crow/crow-thumbd --classify PATH` |
+| Fake slow drive for testing | `./bin/crow-slow-demo` (`offline`, `hang`, `stop`) |
 | Switch default file manager | `omanta-switch omanta` / `omanta-switch nautilus` |
