@@ -43,6 +43,14 @@ Ui.BarIconButton {
         }
     }
 
+    // The menu calls these on its owner when it closes itself (a click
+    // elsewhere, another bar menu opening). Without them it would switch
+    // itself off directly, cutting its link to panelState, and later right
+    // clicks would do nothing.
+    function open() { panelState.show() }
+    function close() { panelState.hide() }
+    function closeForPopoutSwitch() { panelState.hide() }
+
     function run(args) {
         Quickshell.execDetached(["crow-thumbd"].concat(args))
     }
