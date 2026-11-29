@@ -119,7 +119,7 @@ private Q_SLOTS:
             writeImage(QStringLiteral("%1/photo-%2.jpg").arg(m_photos).arg(i, 2, 10, QLatin1Char('0')),
                        800, 600, QColor::fromHsv(i * 30, 200, 200));
         writeImage(m_photos + QStringLiteral("/diagram.png"), 300, 300, Qt::blue);
-        writeFile(m_photos + QStringLiteral("/broken.jpg"), QByteArray("\xff\xd8\xff this is not a jpeg", 24));
+        writeFile(m_photos + QStringLiteral("/broken.jpg"), QByteArray("\xff\xd8\xff this is not a jpeg"));
         writeImage(m_photos + QStringLiteral("/.hidden.jpg"), 100, 100, Qt::red);
         writeFile(m_photos + QStringLiteral("/notes.txt"), "hello");
         for (int i = 1; i <= 3; ++i)

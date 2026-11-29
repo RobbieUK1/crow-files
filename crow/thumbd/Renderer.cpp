@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include "EmbeddedPreview.h"
 #include "ThumbnailProvider.h" // omanta's ThumbnailCache
 
 #include <QFileInfo>
@@ -29,7 +30,7 @@ bool looksThumbnailable(const QString &fileName)
     char *type = g_content_type_guess(name.constData(), nullptr, 0, &uncertain);
     const QString mime = QString::fromUtf8(type);
     g_free(type);
-    if (mime.startsWith(QLatin1String("image/")))
+    if (mime.startsWith(QLatin1String("image/")) || mayHaveCoverArt(mime))
         return true;
     return ThumbnailCache::canHandle(mime);
 }
@@ -78,55 +79,107 @@ RenderResult render(const RenderRequest &request)
     }
 
     const QString mime = ThumbnailCache::contentTypeOf(request.path);
-    const bool isImage = mime.startsWith(QLatin1String("image/"));
     if (mime.isEmpty()) {
         result.outcome = O::Error;
         result.detail = QStringLiteral("could not read the file type");
         return result;
     }
-    if (!isImage && !ThumbnailCache::canHandle(mime)) {
+    const bool isImage = mime.startsWith(QLatin1String("image/"));
+    const bool hasThumbnailer = ThumbnailCache::canHandle(mime);
+    const bool isAudio = mayHaveCoverArt(mime);
+    if (!isImage && !hasThumbnailer && !isAudio) {
         result.outcome = O::Skipped;
         result.detail = QStringLiteral("no thumbnailer for %1").arg(mime);
         return result;
     }
-    // The size limit guards the in-process image decode, which reads the
-    // whole file. External thumbnailers (video, PDF) read only what they need.
-    if (isImage && request.maxDecodeBytes > 0 && version.size > request.maxDecodeBytes) {
-        result.outcome = O::Skipped;
-        result.detail = QStringLiteral("larger than the %1 MB limit for this location")
-                            .arg(request.maxDecodeBytes / (1024 * 1024));
-        return result;
-    }
 
-    // Source 4: full decode, once, at the largest size wanted; the smaller
-    // sizes are scaled from it.
-    const int largest = missing.last();
-    const QImage image = ThumbnailCache::render(request.path, mime, largest);
-
-    // Saved over while we read it? Then this picture belongs to neither
-    // version; leave it for the next pass.
-    if (ThumbnailCache::Version::of(request.path) != version) {
-        result.outcome = O::Error;
-        result.detail = QStringLiteral("file changed while reading");
-        return result;
-    }
-    if (image.isNull()) {
-        ThumbnailCache::markFailed(request.path, version);
-        result.outcome = O::Failed;
-        result.detail = QStringLiteral("could not decode");
-        return result;
-    }
-
-    for (int bucket : std::as_const(missing)) {
+    QStringList sources;
+    auto storeFrom = [&](const QImage &image, int bucket) {
         QImage scaled = image;
         if (scaled.width() > bucket || scaled.height() > bucket)
             scaled = image.scaled(bucket, bucket, Qt::KeepAspectRatio, Qt::SmoothTransformation);
         ThumbnailCache::store(request.path, bucket, scaled, version);
         result.buckets.append(bucket);
+        missing.removeOne(bucket);
+    };
+    auto changedSince = [&] { return ThumbnailCache::Version::of(request.path) != version; };
+
+    // Source 3: previews already inside the file, read without the picture data.
+    std::unique_ptr<EmbeddedPreviews> previews;
+    if (isImage && EmbeddedPreviews::mayHavePreviews(mime)) {
+        previews = std::make_unique<EmbeddedPreviews>(request.path);
+        for (int bucket : QList<int>(missing)) {
+            const QImage image = previews->atLeast(bucket);
+            if (!image.isNull())
+                storeFrom(image, bucket);
+        }
+        if (!result.buckets.isEmpty())
+            sources << QStringLiteral("embedded");
+    } else if (isAudio) {
+        const QImage cover = audioCoverArt(request.path);
+        if (!cover.isNull()) {
+            for (int bucket : QList<int>(missing))
+                storeFrom(cover, bucket);
+            sources << QStringLiteral("cover art");
+        }
     }
+    if (changedSince()) {
+        result.outcome = O::Error;
+        result.detail = QStringLiteral("file changed while reading");
+        return result;
+    }
+
+    if (!missing.isEmpty()) {
+        // Source 4: full decode, once, at the largest size still wanted; the
+        // smaller sizes are scaled from it. The size limit guards only the
+        // in-process image decode, which reads the whole file: external
+        // thumbnailers (video, PDF) read just what they need.
+        const bool tooBig = isImage && request.maxDecodeBytes > 0 && version.size > request.maxDecodeBytes;
+        const bool canDecode = isImage || hasThumbnailer;
+        QImage image;
+        if (canDecode && !tooBig)
+            image = ThumbnailCache::render(request.path, mime, missing.last());
+        if (changedSince()) {
+            result.outcome = O::Error;
+            result.detail = QStringLiteral("file changed while reading");
+            return result;
+        }
+        if (!image.isNull()) {
+            for (int bucket : QList<int>(missing))
+                storeFrom(image, bucket);
+            sources << QStringLiteral("decode");
+        } else if (previews && !previews->isEmpty()) {
+            // Better a small sharp preview than nothing: the spec allows a
+            // thumbnail smaller than its size bucket.
+            const QImage best = previews->largest();
+            if (!best.isNull()) {
+                for (int bucket : QList<int>(missing))
+                    storeFrom(best, bucket);
+                sources << QStringLiteral("embedded (small)");
+            }
+        }
+
+        if (result.buckets.isEmpty()) {
+            if (tooBig) {
+                result.outcome = O::Skipped;
+                result.detail = QStringLiteral("larger than the %1 MB limit for this location, and no preview inside")
+                                    .arg(request.maxDecodeBytes / (1024 * 1024));
+            } else if (isAudio) {
+                // Most music has no picture; that's not a failure.
+                result.outcome = O::Skipped;
+                result.detail = QStringLiteral("no cover art");
+            } else {
+                ThumbnailCache::markFailed(request.path, version);
+                result.outcome = O::Failed;
+                result.detail = QStringLiteral("could not decode");
+            }
+            return result;
+        }
+    }
+
+    result.source = sources.join(QStringLiteral(" + "));
     std::sort(result.buckets.begin(), result.buckets.end());
     result.outcome = O::Made;
-    result.source = QStringLiteral("decode");
     return result;
 }
 

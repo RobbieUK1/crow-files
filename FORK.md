@@ -41,17 +41,19 @@ separately and never conflict with upstream merges.
 | `crow/thumbd/main.cpp` | `crow-thumbd`: the service, plus `--status`, `--pause`, `--resume`, `--scan-now`, `--classify`, `--mounts` |
 | `crow/thumbd/Service.*` | Queue, worker pools per location, watched folders, polling, local change watching |
 | `crow/thumbd/JobQueue.*` | Priority queue (visible > open folder > watched > background) |
-| `crow/thumbd/Renderer.*` | Sources: valid cache entry, then full decode (via omanta's `ThumbnailCache`, compiled in unchanged) |
+| `crow/thumbd/Renderer.*` | Sources in order: valid cache entry, embedded preview / cover art, full decode (via omanta's `ThumbnailCache`, compiled in unchanged) |
+| `crow/thumbd/EmbeddedPreview.*` | Previews inside photos and RAW files (exiv2, partial reads) and cover art in MP3/FLAC/M4A tags |
 | `crow/thumbd/Crawler.*` | Folder walking on worker threads |
 | `crow/thumbd/Index.*` | `~/.local/share/crow-files/index.sqlite`: done / failed / retry-with-backoff, scan times |
 | `crow/thumbd/LocationsConfig.*` | `~/.config/crow-files/locations.toml` (toml++), with line-numbered errors |
 | `crow/thumbd/DBusApi.*` | Session-bus interface `io.github.RobbieUK1.CrowFiles.Thumbd` |
 | `crow/packaging/*.in` | systemd user unit and D-Bus activation file for `crow-thumbd` |
-| `crow/tools/crow-slowfs.cpp` | Slow-storage simulator (FUSE): latency, failures, offline, hung. Test tool, not installed |
+| `crow/tools/crow-slowfs.cpp` | Slow-storage simulator (FUSE): latency, failures, offline, hung, and a read log proving partial reads. Test tool, not installed |
 | `bin/crow-slow-demo` | Mounts a fake slow drive of generated pictures for hands-on testing |
 | `tests/crow/tst_locationdetector.cpp` | Location detection tests (made-up mount tables only) |
 | `tests/crow/tst_slowfs.cpp` | Simulator tests (temp directory only; skipped without FUSE) |
 | `tests/crow/tst_jobqueue.cpp`, `tst_locationsconfig.cpp`, `tst_thumbindex.cpp` | Unit tests for the queue, config and index |
+| `tests/crow/tst_embeddedpreview.cpp` | Embedded previews, RAW-style files, cover art, and a partial-read check over crow-slowfs |
 | `tests/crow/tst_thumbd.cpp` | Service end to end on generated pictures (including over crow-slowfs) |
 | `tests/crow/tst_thumbd_cli.sh` | The real `crow-thumbd` process on a private D-Bus session |
 

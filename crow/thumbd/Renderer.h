@@ -4,9 +4,9 @@
 // Runs on a worker thread: it may block on slow storage for as long as it
 // likes without holding up the service.
 //
-// Step 2 has sources 1 (valid cache entry) and 4 (full decode, through
-// omanta's ThumbnailCache). Embedded previews (3) and Drive's own thumbnails
-// (2) slot in ahead of the decode in later steps.
+// Sources so far: 1 (valid cache entry), 3 (embedded preview or cover art,
+// from a partial read) and 4 (full decode, through omanta's
+// ThumbnailCache). Drive's own thumbnails (2) slot in ahead of 3 in step 4.
 
 #include "LocationDetector.h"
 
@@ -38,7 +38,7 @@ struct RenderResult
     qint64 mtimeMs = -1;
     qint64 size = -1;
     QList<int> buckets; // sizes now valid in the cache
-    QString source;     // "cache", "decode"
+    QString source;     // "cache", "embedded", "cover art", "decode", or a mix
     QString detail;
 };
 

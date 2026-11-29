@@ -1,6 +1,7 @@
 #include "Service.h"
 
 #include "CrowPaths.h"
+#include "EmbeddedPreview.h"
 #include "ThumbnailProvider.h" // omanta's ThumbnailCache::bucketFor
 
 #include <QDateTime>
@@ -71,6 +72,7 @@ Service::~Service()
 
 void Service::start()
 {
+    initEmbeddedPreviews(); // before any worker touches exiv2
     m_index = std::make_unique<Index>(m_options.indexPath);
     if (!m_index->isOpen())
         qCWarning(lcThumbd) << "index unavailable, continuing without it:" << m_index->errorString();

@@ -52,7 +52,7 @@ Omarchy. Read **docs/SPEC.md** and **FORK.md** at the start of every session.
 | --- | --- |
 | Build | `./bin/build` |
 | Tests | `./bin/test` |
-| Sanitizer run | `./bin/test-sanitizers` |
+| Sanitizer run | `./bin/test-sanitizers` (needs `clang`; not installed on the owner's machine yet) |
 | Run the dev build | `./build/omanta` |
 | Build and install the package | `cd packaging && makepkg -si` |
 | Thumbnail service status | `crow-thumbd --status` (`--pause`, `--resume`, `--scan-now`) |

@@ -11,7 +11,7 @@
 # runtime claims the name only when free, so both coexist until cutover.
 
 pkgname=crow-files
-pkgver=0.1.33.r44.d2c1eec
+pkgver=0.1.33.r45.322c090
 pkgrel=1
 pkgdesc="Crow Files: personal fork of the omanta file manager for Omarchy"
 arch=('x86_64' 'aarch64')
@@ -20,7 +20,7 @@ license=('MIT')
 install="omanta.install"
 provides=('omanta')
 conflicts=('omanta')
-depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'glib2' 'gvfs' 'hicolor-icon-theme'
+depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'glib2' 'gvfs' 'hicolor-icon-theme' 'exiv2'
          'libarchive' 'tinysparql')
 optdepends=('gvfs-smb: browse smb:// shares'
             'gvfs-mtp: phones over MTP'

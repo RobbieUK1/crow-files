@@ -27,15 +27,23 @@ start)
     fi
     [ -x "$SLOWFS" ] || "$ROOT/bin/build" --target crow-slowfs
     mkdir -p "$BASE/backing/Photos" "$MNT"
-    if [ ! -f "$BASE/backing/Photos/photo-001.jpg" ]; then
-        echo "Making 60 test pictures..."
+    # v2 pictures carry a 320x240 preview inside, like real camera and phone
+    # photos, so the service can read just that instead of the whole file.
+    if [ ! -f "$BASE/backing/Photos/.v2" ]; then
+        rm -f "$BASE/backing/Photos/"*.jpg
+        echo "Making 60 test pictures (about two minutes)..."
         i=1
         while [ $i -le 60 ]; do
             n=$(printf %03d $i)
-            magick -size 1600x1200 "plasma:" -pointsize 160 -fill white \
-                -gravity center -annotate 0 "$n" "$BASE/backing/Photos/photo-$n.jpg"
+            f="$BASE/backing/Photos/photo-$n.jpg"
+            magick -size 2400x1800 "plasma:" -pointsize 260 -fill white \
+                -gravity center -annotate 0 "$n" -quality 92 "$f"
+            magick "$f" -resize 320x240 "${f%.jpg}-thumb.jpg"
+            exiv2 -it "$f"   # insert photo-NNN-thumb.jpg as the EXIF preview
+            rm -f "${f%.jpg}-thumb.jpg"
             i=$((i + 1))
         done
+        touch "$BASE/backing/Photos/.v2"
     fi
     "$SLOWFS" "$BASE/backing" "$MNT" --latency="${LATENCY:-300}" --bandwidth=2048 -f &
     echo $! > "$PIDFILE"
