@@ -18,7 +18,7 @@ separately and never conflict with upstream merges.
 | File | Why |
 | --- | --- |
 | `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`) |
-| `qml/Main.qml` | Window title ends in "— Crow Files" |
+| `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits |
 | `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
 | `README.md` | Crow Files header crediting omanta and 28allday, with links |
 | `packaging/omanta.desktop` | Launcher name "Crow Files" (file name and `Exec` unchanged) |
@@ -49,6 +49,7 @@ separately and never conflict with upstream merges.
 | `crow/thumbd/DBusApi.*` | Session-bus interface `io.github.RobbieUK1.CrowFiles.Thumbd` |
 | `crow/packaging/*.in` | systemd user unit and D-Bus activation file for `crow-thumbd` |
 | `crow/tools/crow-slowfs.cpp` | Slow-storage simulator (FUSE): latency, failures, offline, hung, and a read log proving partial reads. Test tool, not installed |
+| `bin/crow-sandbox` | Runs a dev build isolated: own settings/cache, private D-Bus that starts nothing by itself |
 | `bin/crow-slow-demo` | Mounts a fake slow drive of generated pictures for hands-on testing |
 | `tests/crow/tst_locationdetector.cpp` | Location detection tests (made-up mount tables only) |
 | `tests/crow/tst_slowfs.cpp` | Simulator tests (temp directory only; skipped without FUSE) |

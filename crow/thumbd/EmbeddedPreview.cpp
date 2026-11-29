@@ -49,10 +49,35 @@ EmbeddedPreviews::EmbeddedPreviews(const QString &path)
     : d(std::make_unique<Private>())
 {
     initEmbeddedPreviews();
+    openFrom(Exiv2Open::File, path, {});
+}
+
+EmbeddedPreviews::EmbeddedPreviews(const QString &path, const QByteArray &head, qint64 fileSize)
+    : d(std::make_unique<Private>())
+{
+    initEmbeddedPreviews();
+    const bool wholeFile = fileSize >= 0 && head.size() >= fileSize;
+    const bool isJpeg = head.startsWith("\xff\xd8\xff");
+    if (!head.isEmpty() && openFrom(Exiv2Open::Memory, path, head) && (!isEmpty() || isJpeg || wholeFile))
+        return;
+    if (!wholeFile)
+        openFrom(Exiv2Open::File, path, {});
+}
+
+bool EmbeddedPreviews::openFrom(Exiv2Open how, const QString &path, const QByteArray &head)
+{
+    d = std::make_unique<Private>();
+    m_sizes.clear();
     try {
-        d->image = Exiv2::ImageFactory::open(QFile::encodeName(path).toStdString());
+        if (how == Exiv2Open::Memory) {
+            // exiv2 copies the bytes, so `head` needn't outlive this.
+            d->image = Exiv2::ImageFactory::open(reinterpret_cast<const Exiv2::byte *>(head.constData()),
+                                                 size_t(head.size()));
+        } else {
+            d->image = Exiv2::ImageFactory::open(QFile::encodeName(path).toStdString());
+        }
         if (!d->image)
-            return;
+            return false;
         d->image->readMetadata();
 
         const Exiv2::ExifData &exif = d->image->exifData();
@@ -64,10 +89,12 @@ EmbeddedPreviews::EmbeddedPreviews(const QString &path)
         d->properties = d->manager->getPreviewProperties(); // smallest first
         for (const auto &p : d->properties)
             m_sizes.append(QSize(int(p.width_), int(p.height_)));
+        return true;
     } catch (const std::exception &) {
-        // Not a format exiv2 knows, or damaged: no previews.
-        d->properties.clear();
+        // Not a format exiv2 knows, damaged, or (from memory) cut short.
+        d = std::make_unique<Private>();
         m_sizes.clear();
+        return false;
     }
 }
 

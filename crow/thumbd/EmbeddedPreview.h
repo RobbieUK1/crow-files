@@ -25,8 +25,15 @@ void initEmbeddedPreviews();
 
 class EmbeddedPreviews
 {
+    enum class Exiv2Open { File, Memory };
+
 public:
     explicit EmbeddedPreviews(const QString &path);
+    // `head` is the start of the file, already read. JPEG metadata always
+    // sits at the start, so a JPEG is handled from it with no further read;
+    // other formats (RAW previews live mid-file) go back to the file when
+    // the head isn't enough.
+    EmbeddedPreviews(const QString &path, const QByteArray &head, qint64 fileSize);
     ~EmbeddedPreviews();
 
     bool isEmpty() const { return m_sizes.isEmpty(); }
@@ -43,6 +50,7 @@ public:
 
 private:
     QImage load(int index);
+    bool openFrom(Exiv2Open how, const QString &path, const QByteArray &head);
 
     struct Private;
     std::unique_ptr<Private> d;

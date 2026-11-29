@@ -379,10 +379,18 @@ private Q_SLOTS:
         QFile f(log);
         QVERIFY(f.open(QIODevice::ReadOnly));
         qint64 total = 0;
-        for (const QByteArray &line : f.readAll().split('\n'))
+        int opens = 0;
+        for (const QByteArray &line : f.readAll().split('\n')) {
+            if (line.isEmpty())
+                continue;
             total += line.split('\t').value(0).toLongLong();
+            ++opens;
+        }
+        // A tenth of the bytes, and a single open: on slow storage each
+        // open is a round trip.
         QVERIFY2(total > 0 && total < size / 10,
                  qPrintable(QStringLiteral("read %1 of %2 bytes").arg(total).arg(size)));
+        QVERIFY2(opens == 1, qPrintable(QStringLiteral("opened %1 times").arg(opens)));
 #endif
     }
 };

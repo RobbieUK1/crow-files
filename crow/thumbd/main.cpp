@@ -16,7 +16,7 @@
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusReply>
 #include <QDateTime>
 #include <QDir>
@@ -125,10 +125,14 @@ void printStatus(QTextStream &out, const QJsonObject &s)
 
 int runClient(const QString &method, const QVariantList &args, QString *reply)
 {
-    QDBusInterface iface(QString::fromLatin1(crow::kThumbdService), QString::fromLatin1(crow::kThumbdPath),
-                         QString::fromLatin1(crow::kThumbdInterface), QDBusConnection::sessionBus());
-    iface.setTimeout(5000);
-    const QDBusMessage message = iface.callWithArgumentList(QDBus::Block, method, args);
+    QDBusMessage call = QDBusMessage::createMethodCall(QString::fromLatin1(crow::kThumbdService),
+                                                       QString::fromLatin1(crow::kThumbdPath),
+                                                       QString::fromLatin1(crow::kThumbdInterface), method);
+    call.setArguments(args);
+    // Asking how it's doing must not start it: that's systemd's job, and on
+    // a test bus it would start the installed copy instead of the one under test.
+    call.setAutoStartService(false);
+    const QDBusMessage message = QDBusConnection::sessionBus().call(call, QDBus::Block, 5000);
     if (message.type() == QDBusMessage::ErrorMessage) {
         QTextStream(stderr) << "crow-thumbd is not running (" << message.errorMessage() << ").\n"
                             << "Start it with: systemctl --user start crow-thumbd\n";

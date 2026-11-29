@@ -263,14 +263,19 @@ Window {
                     }
 
                     Text {
+                        id: appTitle
                         textFormat: Text.PlainText
                         visible: root.sidebarInline
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         // Search and + sit to the left, only the menu to the
                         // right: pad by one button so the name stays centred.
-                        rightPadding: newFolderButton.width + 4
-                        text: "Files"
+                        // crow-files: only as much as fits, so the longer name
+                        // never spills over the + button.
+                        rightPadding: Math.max(0, Math.min(newFolderButton.width + 4,
+                                                           width - appTitleMetrics.advanceWidth))
+                        TextMetrics { id: appTitleMetrics; font: appTitle.font; text: appTitle.text }
+                        text: "Crow Files" // crow-files: fork name
                         color: Colors.text
                         font.pixelSize: 14
                         font.bold: true

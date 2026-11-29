@@ -3,11 +3,36 @@
 #include "EmbeddedPreview.h"
 #include "ThumbnailProvider.h" // omanta's ThumbnailCache
 
+#include <QFile>
 #include <QFileInfo>
 
 #include <gio/gio.h>
 
 namespace crow {
+
+namespace {
+
+// Enough for a JPEG's metadata and EXIF preview (at most 64 KB by the
+// standard) and the header of most other formats, and the same as the
+// kernel's usual read-ahead, so it costs one round trip.
+constexpr qint64 kHeadBytes = 128 * 1024;
+
+// The same answer g_file_query_info gives for a local file (name, then
+// the first bytes), without opening it again.
+QString sniffType(const QString &path, const QByteArray &head)
+{
+    const QByteArray name = QFile::encodeName(QFileInfo(path).fileName());
+    gboolean uncertain = FALSE;
+    char *type = g_content_type_guess(name.constData(), reinterpret_cast<const guchar *>(head.constData()),
+                                      gsize(head.size()), &uncertain);
+    QString mime = QString::fromUtf8(type);
+    g_free(type);
+    if (mime == QLatin1String("application/x-zerosize") && !head.isEmpty())
+        mime.clear();
+    return mime;
+}
+
+} // namespace
 
 QString outcomeName(RenderResult::Outcome outcome)
 {
@@ -78,7 +103,20 @@ RenderResult render(const RenderRequest &request)
         return result;
     }
 
-    const QString mime = ThumbnailCache::contentTypeOf(request.path);
+    // One read of the start of the file serves both the type check and,
+    // for most photos, the embedded preview: on slow storage every separate
+    // open costs a round trip, often more than the bytes themselves.
+    QByteArray head;
+    {
+        QFile file(request.path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            result.outcome = O::Error;
+            result.detail = QStringLiteral("could not open: %1").arg(file.errorString());
+            return result;
+        }
+        head = file.read(kHeadBytes);
+    }
+    const QString mime = sniffType(request.path, head);
     if (mime.isEmpty()) {
         result.outcome = O::Error;
         result.detail = QStringLiteral("could not read the file type");
@@ -107,7 +145,7 @@ RenderResult render(const RenderRequest &request)
     // Source 3: previews already inside the file, read without the picture data.
     std::unique_ptr<EmbeddedPreviews> previews;
     if (isImage && EmbeddedPreviews::mayHavePreviews(mime)) {
-        previews = std::make_unique<EmbeddedPreviews>(request.path);
+        previews = std::make_unique<EmbeddedPreviews>(request.path, head, version.size);
         for (int bucket : QList<int>(missing)) {
             const QImage image = previews->atLeast(bucket);
             if (!image.isNull())

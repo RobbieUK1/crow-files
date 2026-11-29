@@ -45,6 +45,10 @@ Omarchy. Read **docs/SPEC.md** and **FORK.md** at the start of every session.
   `tests/crow/`. omanta's code stays in `src/`, `qml/`, `tests/`.
 - Use `crow-slowfs` (or `bin/crow-slow-demo`) for anything that needs slow,
   failing or offline storage. It mounts a temp folder, never real data.
+- Hands-on checks of dev builds go through `bin/crow-sandbox`, never the
+  owner's real settings, cache or running service. A plain
+  `dbus-run-session` is not enough: it starts installed services (portals,
+  the installed crow-thumbd) on demand, and the portal crashes on exit.
 
 ## Commands
 
@@ -58,5 +62,6 @@ Omarchy. Read **docs/SPEC.md** and **FORK.md** at the start of every session.
 | Thumbnail service status | `crow-thumbd --status` (`--pause`, `--resume`, `--scan-now`) |
 | Service logs | `journalctl --user -u crow-thumbd` |
 | Where is a path? (local/nas/drive) | `./build/crow/crow-thumbd --classify PATH` |
+| Try a dev build in isolation | `./bin/crow-sandbox DIR ./build/omanta` (or `./build/crow/crow-thumbd`) |
 | Fake slow drive for testing | `./bin/crow-slow-demo` (`offline`, `hang`, `stop`) |
 | Switch default file manager | `omanta-switch omanta` / `omanta-switch nautilus` |

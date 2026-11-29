@@ -1,0 +1,37 @@
+#!/usr/bin/env sh
+# crow-files: run a command fully isolated from the real desktop session, for
+# hands-on testing of dev builds:
+#   - its own D-Bus session bus that starts NOTHING by itself (no portals, no
+#     installed crow-thumbd, no gvfs), so only what the command starts runs;
+#   - its own settings, data and thumbnail cache under SANDBOX
+#     (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME);
+#   - GIO kept to plain local files.
+# The Wayland display is shared, so windows still appear on screen.
+#
+#   ./bin/crow-sandbox SANDBOX_DIR COMMAND [ARGS...]
+set -eu
+[ $# -ge 2 ] || { sed -n '2,12p' "$0"; exit 2; }
+SANDBOX="$(realpath -m "$1")"; shift
+mkdir -p "$SANDBOX/config" "$SANDBOX/data" "$SANDBOX/cache"
+CONF="$SANDBOX/session-bus.conf"
+cat > "$CONF" <<'XML'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <keep_umask/>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <!-- No <servicedir>: nothing is started on demand. -->
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+XML
+export XDG_CONFIG_HOME="$SANDBOX/config" XDG_DATA_HOME="$SANDBOX/data" XDG_CACHE_HOME="$SANDBOX/cache"
+export GIO_USE_VFS=local GIO_USE_VOLUME_MONITOR=unix
+# No desktop portal for apps under test: they fall back to their own dialogs.
+export GTK_USE_PORTAL=0 QT_NO_XDG_DESKTOP_PORTAL=1
+exec dbus-run-session --config-file="$CONF" -- "$@"
