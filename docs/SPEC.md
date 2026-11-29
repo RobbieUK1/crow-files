@@ -146,6 +146,7 @@ These defaults are starting values to tune. Watched folders can be set per folde
 - **Tooltip:** files queued, progress, last full scan per watched location, errors.
 - **Left click** pauses or resumes. **Right click** opens a menu: Scan now, pause per location, Open Crow Files, Thumbnail settings.
 - **Install:** the installer offers to add the module to `~/.config/waybar/config.jsonc` and `style.css`, backing up both files first. The uninstaller removes it cleanly.
+- *Decision (phase 1 step 6, 2026-11-29):* this machine's top bar is Omarchy's own shell (Quickshell), not Waybar, so the module is an Omarchy bar-widget plugin (`io.github.robbieuk1.crow-thumbnails`, in `crow/omarchy-plugin/`). It reads `crow-thumbd --watch-json` (one JSON status line per change; `{"state":"stopped"}` while the service is down). `crow-files-bar install` links it into `~/.config/omarchy/plugins/` and places it with `omarchy bar put`; `crow-files-bar remove` takes it off again. Both back up `~/.config/omarchy/shell.json` first. "Pause per location" is not in the menu yet: per-folder pausing is `paused = true` on a `[[watch]]` in `locations.toml`.
 
 ## Changes to the browser for slow storage
 
@@ -309,4 +310,4 @@ The total is about 4–5 months full-time. The fork is usable from phase 0 onwar
 - [ ] Should the app also manage the rclone mount itself (start, stop, flags), or only detect it?
 - [ ] Should the fork install in place of omanta (simplest) or alongside it?
 - [ ] How often should upstream omanta be merged: every release, or monthly?
-- [ ] Top bar: this machine runs Omarchy's own bar, not Waybar (Waybar is not installed). Decide in phase 1 step 6 whether the status module targets the Omarchy bar instead.
+- [x] Top bar: this machine runs Omarchy's own bar, not Waybar. Decided in phase 1 step 6: the module is an Omarchy bar widget (see "Top bar module").

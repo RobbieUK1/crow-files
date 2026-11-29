@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.robbieuk1.crow-thumbnails",
+  "name": "Crow Files Thumbnails",
+  "version": "1.0.0",
+  "description": "Status of Crow Files' background thumbnail service (crow-thumbd): idle, working, paused, or a location offline.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {"barWidget": "CrowThumbnails.qml"},
+  "barWidget": {
+    "displayName": "Crow Files Thumbnails",
+    "description": "Pause or resume background thumbnails, scan now, open Crow Files.",
+    "category": "System",
+    "defaultSection": "left",
+    "allowMultiple": false
+  }
+}

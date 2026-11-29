@@ -1,0 +1,77 @@
+#!/usr/bin/env sh
+# crow-files: put the Crow Files thumbnails widget on the Omarchy bar, or take
+# it off again. Your bar settings are backed up first, every time.
+#
+#   crow-files-bar install    add the widget (next to Drive Thumbnails if present)
+#   crow-files-bar remove     take it off the bar and unlink it
+set -eu
+
+ID=io.github.robbieuk1.crow-thumbnails
+SRC="${CROW_BAR_PLUGIN_DIR:-/usr/share/crow-files/omarchy-plugin}"
+PLUGINS="$HOME/.config/omarchy/plugins"
+LINK="$PLUGINS/$ID"
+SHELL_JSON="$HOME/.config/omarchy/shell.json"
+
+fail() { echo "crow-files-bar: $*" >&2; exit 1; }
+
+backup() {
+    if [ -f "$SHELL_JSON" ]; then
+        dest="$SHELL_JSON.crow-files-backup-$(date +%Y%m%d-%H%M%S)"
+        cp -p "$SHELL_JSON" "$dest"
+        echo "Backed up your bar settings to $dest"
+    fi
+}
+
+case "${1:-}" in
+install)
+    command -v omarchy >/dev/null 2>&1 || fail "this needs Omarchy's bar ('omarchy' not found)"
+    [ -f "$SRC/manifest.json" ] || fail "widget files not found in $SRC"
+    if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then
+        fail "$LINK exists and isn't ours; leaving it alone"
+    fi
+    backup
+    mkdir -p "$PLUGINS"
+    ln -sfn "$SRC" "$LINK"
+    # Let the running bar notice the new plugin before placing it.
+    omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+    sleep 1
+    if grep -q '"robbie.drive-thumbnails"' "$SHELL_JSON" 2>/dev/null; then
+        omarchy bar put "$ID" --after robbie.drive-thumbnails
+    else
+        omarchy bar put "$ID" --section left
+    fi
+    ;;
+remove)
+    backup
+    if [ -f "$SHELL_JSON" ]; then
+        python3 -I - "$SHELL_JSON" "$ID" <<'PY'
+import json, sys
+path, wid = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    data = json.load(f)
+layout = data.get("bar", {}).get("layout", {})
+removed = 0
+for section, items in layout.items():
+    if isinstance(items, list):
+        kept = [w for w in items if not (isinstance(w, dict) and w.get("id") == wid)]
+        removed += len(items) - len(kept)
+        layout[section] = kept
+if removed:
+    with open(path + ".tmp", "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    import os
+    os.replace(path + ".tmp", path)
+print("Took the widget off the bar." if removed else "The widget wasn't on the bar.")
+PY
+    fi
+    if [ -L "$LINK" ]; then
+        rm -f "$LINK"
+        echo "Unlinked $LINK"
+    fi
+    ;;
+*)
+    sed -n '2,7p' "$0"
+    exit 2
+    ;;
+esac

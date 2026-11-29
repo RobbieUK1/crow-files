@@ -38,7 +38,7 @@ separately and never conflict with upstream merges.
 | `crow/CMakeLists.txt` | Builds everything below; tests are registered here too |
 | `crow/common/LocationDetector.*` | Local / NAS / Drive detection from mountinfo + rclone.conf (shared code) |
 | `crow/common/CrowPaths.h` | Fork config/data paths and D-Bus names |
-| `crow/thumbd/main.cpp` | `crow-thumbd`: the service, plus `--status`, `--pause`, `--resume`, `--scan-now`, `--classify`, `--mounts` |
+| `crow/thumbd/main.cpp` | `crow-thumbd`: the service, plus `--status`, `--watch-json`, `--pause`, `--resume`, `--scan-now`, `--classify`, `--mounts` |
 | `crow/thumbd/Service.*` | Queue, worker pools per location, watched folders, polling, local change watching |
 | `crow/thumbd/JobQueue.*` | Priority queue (visible > open folder > watched > background) |
 | `crow/thumbd/Renderer.*` | Sources in order: valid cache entry, Google Drive thumbnail, embedded preview / cover art, full decode (via omanta's `ThumbnailCache`, compiled in unchanged) |
@@ -50,6 +50,8 @@ separately and never conflict with upstream merges.
 | `crow/thumbd/Index.*` | `~/.local/share/crow-files/index.sqlite`: done / failed / retry-with-backoff, scan times |
 | `crow/thumbd/LocationsConfig.*` | `~/.config/crow-files/locations.toml` (toml++), with line-numbered errors |
 | `crow/thumbd/DBusApi.*` | Session-bus interface `io.github.RobbieUK1.CrowFiles.Thumbd` |
+| `crow/omarchy-plugin/` | Omarchy bar widget for crow-thumbd (manifest, QML, English strings) |
+| `crow/packaging/crow-files-bar` | Puts the bar widget on the Omarchy bar or takes it off, backing up `shell.json` first |
 | `crow/packaging/*.in` | systemd user unit and D-Bus activation file for `crow-thumbd` |
 | `crow/tools/crow-slowfs.cpp` | Slow-storage simulator (FUSE): latency, failures, offline, hung, and a read log proving partial reads. Test tool, not installed |
 | `bin/crow-sandbox` | Runs a dev build isolated: own settings/cache, private D-Bus that starts nothing by itself |

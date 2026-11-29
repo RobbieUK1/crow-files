@@ -4,6 +4,7 @@
 //   crow-thumbd                 run the service (systemd starts it)
 //   crow-thumbd --status        what it is doing, in plain words
 //   crow-thumbd --status-json   the same, as JSON
+//   crow-thumbd --watch-json    one JSON status line per change, forever (for the top bar)
 //   crow-thumbd --pause | --resume | --scan-now
 //   crow-thumbd --classify PATH... | --mounts   storage diagnostics
 
@@ -27,8 +28,10 @@
 #include <QJsonObject>
 #include <QSocketNotifier>
 #include <QTextStream>
+#include <QTimer>
 
 #include <csignal>
+#include <cstdio>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -164,6 +167,39 @@ int runClient(const QString &method, const QVariantList &args, QString *reply)
     return 0;
 }
 
+// For the top-bar widget: a line whenever the status changes, and
+// {"state":"stopped"} while the service isn't running. Asking once a second
+// is cheap (a local D-Bus call) and survives the service restarting.
+int runWatch(QCoreApplication &app)
+{
+    QString last;
+    auto tick = [&last] {
+        QString json;
+        QDBusMessage call = QDBusMessage::createMethodCall(QString::fromLatin1(crow::kThumbdService),
+                                                           QString::fromLatin1(crow::kThumbdPath),
+                                                           QString::fromLatin1(crow::kThumbdInterface),
+                                                           QStringLiteral("Status"));
+        call.setAutoStartService(false);
+        const QDBusMessage reply = QDBusConnection::sessionBus().call(call, QDBus::Block, 3000);
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty())
+            json = reply.arguments().constFirst().toString();
+        else
+            json = QStringLiteral("{\"state\":\"stopped\"}");
+        if (json == last)
+            return;
+        last = json;
+        QTextStream out(stdout);
+        out << json << '\n';
+        out.flush();
+        std::fflush(stdout); // a pipe is block-buffered: push each line out now
+    };
+    tick();
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &app, tick);
+    timer.start(1000);
+    return app.exec();
+}
+
 int runService(QCoreApplication &app)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -224,13 +260,15 @@ int main(int argc, char **argv)
     const QCommandLineOption statusJson(QStringLiteral("status-json"), QStringLiteral("The same, as JSON."));
     const QCommandLineOption pause(QStringLiteral("pause"), QStringLiteral("Pause background caching."));
     const QCommandLineOption resume(QStringLiteral("resume"), QStringLiteral("Resume background caching."));
+    const QCommandLineOption watchJson(QStringLiteral("watch-json"),
+        QStringLiteral("Print the status as JSON whenever it changes, until stopped."));
     const QCommandLineOption scanNow(QStringLiteral("scan-now"),
         QStringLiteral("Re-check every watched folder now, against the cache itself."));
     const QCommandLineOption classify(QStringLiteral("classify"),
         QStringLiteral("Say what kind of storage each PATH is on (local, nas or drive)."));
     const QCommandLineOption mounts(QStringLiteral("mounts"),
         QStringLiteral("List every mount that is not a local disk."));
-    parser.addOptions({ status, statusJson, pause, resume, scanNow, classify, mounts });
+    parser.addOptions({ status, statusJson, watchJson, pause, resume, scanNow, classify, mounts });
     parser.addPositionalArgument(QStringLiteral("paths"), QStringLiteral("Paths for --classify."),
                                  QStringLiteral("[PATH...]"));
     parser.process(app);
@@ -247,6 +285,8 @@ int main(int argc, char **argv)
             printStatus(out, QJsonDocument::fromJson(json.toUtf8()).object());
         return 0;
     }
+    if (parser.isSet(watchJson))
+        return runWatch(app);
     if (parser.isSet(pause) || parser.isSet(resume)) {
         if (int rc = runClient(QStringLiteral("SetPaused"), { parser.isSet(pause) }, nullptr))
             return rc;

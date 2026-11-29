@@ -56,6 +56,11 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/crow-thumbd.service DESTINATION lib/sy
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.RobbieUK1.CrowFiles.Thumbd.service
         DESTINATION share/dbus-1/services)
 
+# The Omarchy bar widget; `crow-files-bar install` links it into the user's
+# plugins and places it on the bar (backing up shell.json first).
+install(DIRECTORY omarchy-plugin/ DESTINATION share/crow-files/omarchy-plugin)
+install(PROGRAMS packaging/crow-files-bar DESTINATION bin)
+
 # Test tool only: never installed.
 if(FUSE3_FOUND)
     add_executable(crow-slowfs tools/crow-slowfs.cpp)
