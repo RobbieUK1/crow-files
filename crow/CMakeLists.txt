@@ -123,6 +123,8 @@ add_library(crow_app STATIC
     app/FolderPoller.h
     app/NetworkFolder.cpp
     app/NetworkFolder.h
+    app/NetworkTransfer.cpp
+    app/NetworkTransfer.h
     app/QuickStat.cpp
     app/QuickStat.h
     app/StallWatch.cpp
@@ -133,7 +135,8 @@ target_include_directories(crow_app PUBLIC app ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus PkgConfig::GIO)
 target_link_libraries(omanta PRIVATE crow_app)
 # omanta's own tests compile the hooked files too (src/DirectoryModel.cpp,
-# src/Application.cpp, src/Platform.cpp): link the fork's side into each one that does.
+# src/Application.cpp, src/Platform.cpp, src/FileEntry.cpp, src/FileOperations*.cpp):
+# link the fork's side into each one that does.
 set(_omanta_test_targets)
 if(TARGET tst_qmlviews)
     list(APPEND _omanta_test_targets tst_qmlviews)
@@ -144,7 +147,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/tests AND OMANTA_BUILD_TESTS)
 endif()
 foreach(_t IN LISTS _omanta_test_targets)
     get_target_property(_srcs ${_t} SOURCES)
-    if(_srcs MATCHES "src/(DirectoryModel|Application|Platform)\\.cpp")
+    if(_srcs MATCHES "src/(DirectoryModel|Application|Platform|FileEntry|FileOperations|FileOperationWorker)\\.cpp")
         target_link_libraries(${_t} PRIVATE crow_app)
     endif()
 endforeach()
@@ -182,4 +185,20 @@ if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
     add_dependencies(tst_nofreeze crow-slowfs)
     add_test(NAME tst_nofreeze COMMAND tst_nofreeze)
     set_tests_properties(tst_nofreeze PROPERTIES TIMEOUT 120 ENVIRONMENT "GIO_USE_VFS=local;GIO_USE_VOLUME_MONITOR=unix")
+endif()
+
+# Network-safe copies: omanta's copy worker against a crow-slowfs mount that
+# drops out part-way.
+if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
+    qt_add_executable(tst_netcopy ${CMAKE_SOURCE_DIR}/tests/crow/tst_netcopy.cpp
+        ${CMAKE_SOURCE_DIR}/src/FileOperationWorker.cpp
+        ${CMAKE_SOURCE_DIR}/src/ArchiveEngine.cpp
+        ${CMAKE_SOURCE_DIR}/src/Location.cpp)
+    set_target_properties(tst_netcopy PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_netcopy PRIVATE QT_NO_KEYWORDS CROW_SLOWFS_BIN="$<TARGET_FILE:crow-slowfs>")
+    target_include_directories(tst_netcopy PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(tst_netcopy PRIVATE crow_app Qt6::Test PkgConfig::GIO PkgConfig::LIBARCHIVE)
+    add_dependencies(tst_netcopy crow-slowfs)
+    add_test(NAME tst_netcopy COMMAND tst_netcopy)
+    set_tests_properties(tst_netcopy PROPERTIES TIMEOUT 120 ENVIRONMENT "GIO_USE_VFS=local;GIO_USE_VOLUME_MONITOR=unix")
 endif()

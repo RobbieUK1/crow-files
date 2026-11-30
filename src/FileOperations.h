@@ -11,6 +11,7 @@
 #include <QtQmlIntegration>
 
 #include "FileOperationTypes.h"
+#include "NetworkTransfer.h" // crow-files
 
 class FileOperationWorker;
 
@@ -208,6 +209,7 @@ private:
     qint64 m_currentDone = 0;
     qint64 m_currentTotal = 0;
     QElapsedTimer m_currentClock;
+    crow::TransferPace m_crowPace; // crow-files: slow Drive/NAS copies are flagged
 
     QList<UndoEntry> m_undoStack;
     QList<RedoEntry> m_redoStack;

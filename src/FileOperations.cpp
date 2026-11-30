@@ -68,6 +68,14 @@ FileOperations::FileOperations(QObject *parent)
     m_worker = new FileOperationWorker;
     m_worker->moveToThread(&m_thread);
 
+    // crow-files: a stalled copy sends no progress, so the pace re-words the
+    // current line on its own.
+    m_crowPace.setOnChange([this](const QString &text) {
+        m_currentDetail = text;
+        setStatus(text.isEmpty() ? m_current.request.describe() : text, m_progress);
+        Q_EMIT operationsChanged();
+    });
+
     connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(this, &FileOperations::dispatch, m_worker, &FileOperationWorker::run);
     connect(m_worker, &FileOperationWorker::progressed, this, &FileOperations::handleProgress);
@@ -247,6 +255,7 @@ void FileOperations::startNext()
     if (m_awaitingPassphrase)
         return;
     if (m_queue.isEmpty()) {
+        m_crowPace.stop(); // crow-files
         setBusy(false);
         setStatus(QString(), 0.0);
         Q_EMIT operationsChanged();
@@ -261,6 +270,10 @@ void FileOperations::startNext()
     m_currentDone = 0;
     m_currentTotal = 0;
     m_currentClock.restart();
+    // crow-files: watch the pace of copies and moves that touch Drive/NAS.
+    m_crowPace.start((m_current.request.kind == FileOperationRequest::Copy
+                      || m_current.request.kind == FileOperationRequest::Move)
+                     && crow::anyNetworkPath(m_current.request.sources + QStringList{ m_current.request.destination }));
     Q_EMIT operationsChanged();
 
     // Queued across the thread boundary; the worker owns the blocking part.
@@ -274,8 +287,8 @@ void FileOperations::handleProgress(quint64 id, qint64 done, qint64 total, const
     const qreal fraction = total > 0 ? qreal(done) / qreal(total) : 0.0;
     m_currentDone = done;
     m_currentTotal = total;
-    m_currentDetail = currentName;
-    setStatus(currentName.isEmpty() ? m_current.request.describe() : currentName, fraction);
+    m_currentDetail = m_crowPace.describe(currentName, done); // crow-files: may add a slow warning
+    setStatus(m_currentDetail.isEmpty() ? m_current.request.describe() : m_currentDetail, fraction);
     Q_EMIT operationsChanged();
 }
 

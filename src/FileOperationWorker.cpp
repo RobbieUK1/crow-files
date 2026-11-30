@@ -1,6 +1,7 @@
 #include "FileOperationWorker.h"
 #include "ArchiveEngine.h"
 #include "Location.h"
+#include "NetworkTransfer.h" // crow-files
 
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -129,7 +130,8 @@ void onCopyProgress(goffset current, goffset, gpointer data)
 // Finish the payload before touching its final name. A failed/cancelled copy
 // must not publish a truncated file or destroy an existing destination.
 bool copyStaged(GFile *source, GFile *destination, bool replace, GCancellable *cancel,
-                GFileProgressCallback progress, gpointer progressData, GError **error)
+                GFileProgressCallback progress, gpointer progressData, GError **error,
+                QStringList *leftovers = nullptr) // crow-files: staging it couldn't remove
 {
     GFile *parent = g_file_get_parent(destination);
     if (!parent) {
@@ -141,6 +143,10 @@ bool copyStaged(GFile *source, GFile *destination, bool replace, GCancellable *c
     GFile *staging = g_file_get_child(parent, name.constData());
     g_object_unref(parent);
     if (!g_file_make_directory(staging, cancel, error)) {
+        // crow-files: over a dropped connection the folder may exist even so
+        // (the reply was lost). Its name is ours alone: note it for removal.
+        if (leftovers && error && crow::isUnreachableError(*error))
+            leftovers->append(pathOf(staging));
         g_object_unref(staging);
         return false; // never clean a path we did not create
     }
@@ -159,7 +165,8 @@ bool copyStaged(GFile *source, GFile *destination, bool replace, GCancellable *c
     // our exclusive directory, never a recursive delete of the destination.
     if (!ok)
         g_file_delete(payload, nullptr, nullptr);
-    g_file_delete(staging, nullptr, nullptr);
+    if (!g_file_delete(staging, nullptr, nullptr) && leftovers) // crow-files
+        leftovers->append(pathOf(staging));
     g_object_unref(payload);
     g_object_unref(staging);
     return ok;
@@ -973,8 +980,22 @@ bool FileOperationWorker::doTransfer(const FileOperationRequest &request, bool r
         }
         const QString currentName = Location::displayName(entry.source);
         ProgressContext ctx{this, id, done, totalBytes, currentName, &throttle};
-        if (!copyStaged(item.source, item.destination, request.policy == ConflictPolicy::Replace,
-                        m_cancellable, onCopyProgress, &ctx, &gerror)) {
+        // crow-files: a Drive/NAS file that fails for want of a connection is
+        // tried again after a pause; temporary folders left by failed
+        // attempts are removed once it gets through.
+        QStringList leftovers;
+        const bool copied = crow::withRetry(
+            [&](GError **attemptError) {
+                return copyStaged(item.source, item.destination, request.policy == ConflictPolicy::Replace,
+                                  m_cancellable, onCopyProgress, &ctx, attemptError, &leftovers);
+            },
+            crow::anyNetworkPath({ entry.source, entry.destination }), m_cancellable,
+            [&](int seconds, int retry, int retries) {
+                Q_EMIT progressed(id, done, totalBytes, crow::retryNote(currentName, seconds, retry, retries));
+            },
+            &gerror);
+        crow::removeLeftovers(leftovers);
+        if (!copied) {
             if (g_error_matches(gerror, G_IO_ERROR, G_IO_ERROR_EXISTS)
                 && request.policy == ConflictPolicy::Skip) {
                 result.skipped << entry.source;

@@ -32,6 +32,8 @@ separately and never conflict with upstream merges.
 | `src/Location.cpp` | `parent()` worked out from the path text: `QDir::cdUp()` stat'ed the parent and froze the window on a dead mount (also an upstream bug) |
 | `src/DirectoryModel.{h,cpp}` | Drive/NAS folders are handed to `crow::NetworkFolder` (hooks in `beginLoad`, `armMonitor` and the two listing callbacks): polled instead of watched with inotify, shown from memory when unreachable, and listed with `NetworkFolder::listingAttributes()` (no file reads) |
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
+| `src/FileOperationWorker.cpp` | File copies go through `crow::withRetry` (Drive/NAS: retried after a dropped connection); `copyStaged` reports temporary folders it couldn't remove, which are removed afterwards |
+| `src/FileOperations.{h,cpp}` | A `crow::TransferPace` words slow or stalled Drive/NAS copies on the progress line |
 | `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too. Also a `setCrowHook` hook in `ThumbnailProvider`, which hands Drive/NAS requests to `crow/app/ThumbHandoff` |
 
 ## Files added by the fork
@@ -56,6 +58,7 @@ separately and never conflict with upstream merges.
 | `crow/app/FolderPoller.*` | Change detection for an open Drive/NAS folder: lists names off-thread every 10 s, one listing at a time |
 | `crow/app/NetworkFolder.*` | An open Drive/NAS folder: notices a stalled listing, checks the location, shows remembered rows when slow or unreachable, reloads when it's back |
 | `crow/app/FolderMemory.*` | What each Drive/NAS folder last contained, in `~/.cache/crow-files/listings/` |
+| `crow/app/NetworkTransfer.*` | Network-safe copies: retry on "couldn't get there" errors, removal of leftover temporary folders, the slow-transfer wording |
 | `crow/app/StallWatch.*` | With `CROW_STALL_LOG=FILE`, logs every time the window's thread is late by over 100 ms (the freeze check) |
 | `tests/crow/tst_nofreeze.cpp` | Every path check and folder-model call the window makes, against a frozen crow-slowfs mount: each must answer within 100 ms |
 | `crow/app/ThumbHandoff.*` | The app's side of "hand off, don't decode": Drive/NAS thumbnails come from the cache (checked without touching the file) or from crow-thumbd over D-Bus, never from a decode in the window |

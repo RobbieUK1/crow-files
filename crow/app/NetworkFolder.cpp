@@ -4,6 +4,7 @@
 #include "FolderPoller.h"
 #include "LocationDetector.h"
 #include "LocationHealth.h"
+#include "NetworkTransfer.h"
 #include "QuickStat.h"
 
 #include <QFileInfo>
@@ -23,27 +24,6 @@ LocationHealth &locationHealth()
 }
 
 namespace {
-
-// Errors that mean "couldn't get there", rather than "not there" or "not
-// allowed" (which omanta already reports as they are).
-bool isUnreachable(const GError *error)
-{
-    if (!error || error->domain != G_IO_ERROR)
-        return false;
-    switch (error->code) {
-    case G_IO_ERROR_FAILED: // EIO, what FUSE mounts return when the far end is gone
-    case G_IO_ERROR_TIMED_OUT:
-    case G_IO_ERROR_NOT_CONNECTED:
-    case G_IO_ERROR_HOST_NOT_FOUND:
-    case G_IO_ERROR_HOST_UNREACHABLE:
-    case G_IO_ERROR_NETWORK_UNREACHABLE:
-    case G_IO_ERROR_CONNECTION_REFUSED:
-    case G_IO_ERROR_CONNECTION_CLOSED: // also BROKEN_PIPE
-        return true;
-    default:
-        return false;
-    }
-}
 
 } // namespace
 
@@ -143,7 +123,7 @@ void NetworkFolder::finished(const GError *error)
     m_tick.stop();
     if (error && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
         return;
-    if (isUnreachable(error)) {
+    if (isUnreachableError(error)) {
         locationHealth().reportTrouble(m_root, LocationKind(m_rootKind), QStringLiteral("a folder could not be listed"));
         becomeUnavailable(tr("Can't reach this folder"));
         return;
@@ -180,6 +160,10 @@ void NetworkFolder::tick()
         if (!m_rowsSeen)
             showMemory();
         updateMessage();
+        // Check now, even if the location answered a moment ago: it may
+        // have gone since (never two checks at once, though).
+        locationHealth().probe(m_root, LocationKind(m_rootKind));
+        return;
     }
     locationHealth().checkIfDue(m_root, LocationKind(m_rootKind), m_timing.recheckMs);
 }
