@@ -38,6 +38,12 @@ public:
     // For tests: poll now.
     void pollNow();
 
+    // Told about every listing before names are compared; return false to
+    // skip the comparison (the owner reloads instead, say).
+    void setOnListed(std::function<bool(bool ok)> hook) { m_onListed = std::move(hook); }
+    // How long the current listing has been running (0 when none is).
+    qint64 busyForMs() const;
+
 private:
     void onListed(const QSet<QString> &names, bool ok);
 
@@ -45,7 +51,9 @@ private:
     NamesFn m_names;
     RefreshFn m_refresh;
     QTimer m_timer;
+    std::function<bool(bool ok)> m_onListed;
     bool m_busy = false;
+    qint64 m_busySince = 0;
     struct Alive;
     std::shared_ptr<Alive> m_alive;
 };

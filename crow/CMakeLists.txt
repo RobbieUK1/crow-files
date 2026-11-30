@@ -7,13 +7,15 @@ pkg_check_modules(FUSE3 IMPORTED_TARGET fuse3)
 add_library(crow_common STATIC
     common/LocationDetector.cpp
     common/LocationDetector.h
+    common/LocationHealth.cpp
+    common/LocationHealth.h
     common/RcloneMountCheck.cpp
     common/RcloneMountCheck.h
 )
 target_include_directories(crow_common PUBLIC common)
 target_compile_definitions(crow_common PUBLIC QT_NO_KEYWORDS)
 target_link_libraries(crow_common PUBLIC Qt6::Core)
-set_target_properties(crow_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(crow_common PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Sql QmlIntegration Network)
 find_package(tomlplusplus 3.4 REQUIRED)
@@ -31,7 +33,6 @@ add_library(crow_thumbd_core STATIC
     thumbd/EmbeddedPreview.cpp thumbd/EmbeddedPreview.h
     thumbd/Index.cpp thumbd/Index.h
     thumbd/JobQueue.cpp thumbd/JobQueue.h
-    thumbd/LocationHealth.cpp thumbd/LocationHealth.h
     thumbd/LocationsConfig.cpp thumbd/LocationsConfig.h
     thumbd/Renderer.cpp thumbd/Renderer.h
     thumbd/Service.cpp thumbd/Service.h
@@ -116,8 +117,12 @@ endif()
 add_library(crow_app STATIC
     app/ThumbHandoff.cpp
     app/ThumbHandoff.h
+    app/FolderMemory.cpp
+    app/FolderMemory.h
     app/FolderPoller.cpp
     app/FolderPoller.h
+    app/NetworkFolder.cpp
+    app/NetworkFolder.h
     app/QuickStat.cpp
     app/QuickStat.h
     app/StallWatch.cpp
@@ -125,7 +130,7 @@ add_library(crow_app STATIC
 )
 set_target_properties(crow_app PROPERTIES AUTOMOC ON)
 target_include_directories(crow_app PUBLIC app ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus)
+target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus PkgConfig::GIO)
 target_link_libraries(omanta PRIVATE crow_app)
 # omanta's own tests compile the hooked files too (src/DirectoryModel.cpp,
 # src/Application.cpp, src/Platform.cpp): link the fork's side into each one that does.

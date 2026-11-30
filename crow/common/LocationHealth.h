@@ -11,7 +11,8 @@
 // check still stuck from before is never duplicated; it reports back
 // whenever (if ever) the location answers.
 //
-// Lives on crow-thumbd's main thread; never blocks it.
+// Used by crow-thumbd and by the window (each on its main thread); never
+// blocks it.
 
 #include "LocationDetector.h"
 

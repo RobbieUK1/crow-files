@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <thread>
 
-Q_DECLARE_LOGGING_CATEGORY(lcThumbd)
+Q_LOGGING_CATEGORY(lcHealth, "crow.health", QtInfoMsg)
 
 namespace crow {
 
@@ -81,7 +81,7 @@ void LocationHealth::reportTrouble(const QString &root, LocationKind kind, const
         return; // already being checked, or already known to be down
     if (QDateTime::currentMSecsSinceEpoch() - e.lastProbeMs < m_options.minProbeGapMs)
         return;
-    qCInfo(lcThumbd).noquote() << "checking" << root << "because" << why;
+    qCInfo(lcHealth).noquote() << "checking" << root << "because" << why;
     probe(root, kind);
 }
 
@@ -159,7 +159,7 @@ void LocationHealth::onResult(const QString &root, quint64 id, bool ok, const QS
             it->offline = false;
             it->reason.clear();
             it->since = 0;
-            qCInfo(lcThumbd).noquote() << root << "is back online";
+            qCInfo(lcHealth).noquote() << root << "is back online";
             Q_EMIT cameOnline(root);
         }
         return;
@@ -175,7 +175,7 @@ void LocationHealth::setOffline(Entry &entry, const QString &reason)
         return;
     entry.offline = true;
     entry.since = QDateTime::currentSecsSinceEpoch();
-    qCWarning(lcThumbd).noquote() << entry.root << "is offline:" << reason;
+    qCWarning(lcHealth).noquote() << entry.root << "is offline:" << reason;
     Q_EMIT wentOffline(entry.root, reason);
 }
 

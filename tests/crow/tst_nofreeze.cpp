@@ -5,6 +5,7 @@
 // a FUSE mount only; skipped without FUSE.
 
 #include "DirectoryModel.h"
+#include "FolderMemory.h"
 #include "FolderPoller.h"
 #include "Location.h"
 #include "Platform.h"
@@ -31,6 +32,7 @@ class TestNoFreeze : public QObject
     QString m_backing, m_mount;
     QProcess m_slowfs;
     bool m_frozen = false;
+    bool m_offline = false;
 
     void touch(const QString &path)
     {
@@ -45,6 +47,14 @@ class TestNoFreeze : public QObject
         if (m_frozen != frozen) {
             ::kill(pid_t(m_slowfs.processId()), SIGUSR2);
             m_frozen = frozen;
+        }
+    }
+
+    void setOffline(bool offline)
+    {
+        if (m_offline != offline) {
+            ::kill(pid_t(m_slowfs.processId()), SIGUSR1);
+            m_offline = offline;
         }
     }
 
@@ -65,6 +75,9 @@ private Q_SLOTS:
         if (!QFileInfo::exists(QStringLiteral("/dev/fuse")))
             QSKIP("no FUSE");
         QVERIFY(m_root.isValid());
+        // Remembered folders go here, never into the real cache.
+        qputenv("XDG_CACHE_HOME", QFile::encodeName(m_root.filePath(QStringLiteral("cache"))));
+        QVERIFY(crow::folderMemoryDir().startsWith(m_root.path()));
         m_backing = m_root.filePath(QStringLiteral("backing"));
         m_mount = m_root.filePath(QStringLiteral("mnt"));
         QDir().mkpath(m_mount);
@@ -81,8 +94,9 @@ private Q_SLOTS:
     void cleanupTestCase()
     {
         setFrozen(false); // a frozen mount can't be unmounted cleanly
+        setOffline(false);
         if (m_slowfs.state() == QProcess::Running) {
-            QProcess::execute(QStringLiteral("fusermount3"), { QStringLiteral("-u"), m_mount });
+            QProcess::execute(QStringLiteral("fusermount3"), { QStringLiteral("-u"), QStringLiteral("-z"), m_mount });
             m_slowfs.waitForFinished(5000);
         }
     }
@@ -154,6 +168,84 @@ private Q_SLOTS:
         quick("pollNow again", [&] { poller.pollNow(); });
         QTest::qWait(200);
         QVERIFY(refreshed.isEmpty());
+    }
+
+    // Spec, "Offline handling": an offline location shows as unavailable,
+    // with what it last contained (and so its cached thumbnails).
+    void offlineFolderShowsWhatWasThere()
+    {
+        const QString photos = m_mount + QStringLiteral("/Photos");
+        {
+            DirectoryModel model;
+            model.setPath(photos);
+            QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 4, 5000);
+            QVERIFY(model.errorMessage().isEmpty());
+        }
+        crow::waitForFolderMemory();
+        QCOMPARE(QDir(crow::folderMemoryDir()).entryList(QDir::Files).size(), 1);
+
+        setOffline(true);
+        auto back = qScopeGuard([&] { setOffline(false); });
+        DirectoryModel model;
+        quick("setPath (offline)", [&] { model.setPath(photos); });
+        QTRY_VERIFY_WITH_TIMEOUT(model.errorMessage().contains(QStringLiteral("showing what was here")), 5000);
+        QCOMPARE(model.count(), 4);
+        QVERIFY(model.indexOfName(QStringLiteral("a.jpg")) >= 0);
+        QVERIFY(!model.loading());
+
+        // Never opened before: says so, shows nothing.
+        DirectoryModel other;
+        quick("setPath (offline, new)", [&] { other.setPath(m_mount + QStringLiteral("/Other")); });
+        QTRY_VERIFY_WITH_TIMEOUT(other.errorMessage().contains(QStringLiteral("not opened before")), 5000);
+        QCOMPARE(other.count(), 0);
+
+        // Back online: both list for real again by themselves.
+        back.dismiss();
+        setOffline(false);
+        QTRY_VERIFY_WITH_TIMEOUT(model.errorMessage().isEmpty() && !model.loading() && model.count() == 4, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(other.errorMessage().isEmpty() && !other.loading() && other.count() == 1, 15000);
+    }
+
+    void frozenLocationShowsOfflineAndRecovers()
+    {
+        const QString photos = m_mount + QStringLiteral("/Photos");
+        {
+            DirectoryModel seen; // visited once, so remembered
+            seen.setPath(photos);
+            QTRY_VERIFY_WITH_TIMEOUT(!seen.loading() && seen.count() == 4, 5000);
+        }
+        crow::waitForFolderMemory();
+        DirectoryModel open; // already showing when the location freezes
+        open.setPath(photos + QStringLiteral("/Sub"));
+        QTRY_VERIFY_WITH_TIMEOUT(!open.loading() && open.count() == 1, 5000);
+
+        setFrozen(true);
+        auto unfreeze = qScopeGuard([&] { setFrozen(false); });
+        DirectoryModel model;
+        quick("setPath (frozen)", [&] { model.setPath(photos); });
+        // Quiet for a few seconds: what was here last time shows while it waits.
+        QTRY_VERIFY_WITH_TIMEOUT(model.errorMessage().startsWith(QStringLiteral("Still waiting")) && model.count() == 4,
+                                 8000);
+        QVERIFY(model.loading());
+        // Meanwhile the location is checked and found dead.
+        QTRY_VERIFY_WITH_TIMEOUT(model.errorMessage().contains(QStringLiteral("is offline — showing what was here")),
+                                 15000);
+        QCOMPARE(model.count(), 4);
+        QVERIFY(!model.loading());
+        QVERIFY2(open.errorMessage().contains(QStringLiteral("is offline")), qPrintable(open.errorMessage()));
+        QCOMPARE(open.count(), 1);
+
+        // Known to be offline: another folder there isn't listed at all.
+        DirectoryModel next;
+        quick("setPath (known offline)", [&] { next.setPath(photos + QStringLiteral("/Deep")); });
+        QVERIFY(!next.loading());
+        QVERIFY(next.errorMessage().contains(QStringLiteral("offline")));
+
+        unfreeze.dismiss();
+        setFrozen(false);
+        QTRY_VERIFY_WITH_TIMEOUT(model.errorMessage().isEmpty() && !model.loading() && model.count() == 4, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(open.errorMessage().isEmpty() && open.count() == 1, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(next.errorMessage().isEmpty() && next.count() == 1, 15000);
     }
 };
 

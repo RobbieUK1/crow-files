@@ -1,5 +1,6 @@
 #include "FolderPoller.h"
 
+#include <QDateTime>
 #include <QFile>
 #include <QMutex>
 
@@ -39,6 +40,7 @@ void FolderPoller::pollNow()
     if (m_busy)
         return;
     m_busy = true;
+    m_busySince = QDateTime::currentMSecsSinceEpoch();
     std::thread([alive = m_alive, path = QFile::encodeName(m_folder)] {
         QSet<QString> names;
         bool ok = false;
@@ -58,9 +60,16 @@ void FolderPoller::pollNow()
     }).detach();
 }
 
+qint64 FolderPoller::busyForMs() const
+{
+    return m_busy ? QDateTime::currentMSecsSinceEpoch() - m_busySince : 0;
+}
+
 void FolderPoller::onListed(const QSet<QString> &names, bool ok)
 {
     m_busy = false;
+    if (m_onListed && !m_onListed(ok))
+        return;
     if (!ok)
         return; // unreachable now: keep what is shown
     const QStringList shownList = m_names();

@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QMutex>
 
+#include <cerrno>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -22,7 +23,11 @@ PathKind statKind(const QByteArray &path)
 {
     struct stat st {};
     if (::stat(path.constData(), &st) != 0)
-        return PathKind::Missing;
+        // Only "no such file" is missing; "can't reach it" (ENOTCONN, EIO, a
+        // timeout from a dead NAS) is unknown, so the folder still opens and
+        // shows itself as offline.
+        return errno == ENOENT || errno == ENOTDIR || errno == EACCES || errno == ELOOP || errno == ENAMETOOLONG
+                   ? PathKind::Missing : PathKind::Unknown;
     return S_ISDIR(st.st_mode) ? PathKind::Folder : PathKind::File;
 }
 

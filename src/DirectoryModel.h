@@ -12,6 +12,8 @@
 
 #include "FileEntry.h"
 
+namespace crow { class NetworkFolder; } // crow-files
+
 // A live listing of one directory.
 //
 // Two things Phase 0 taught this class:
@@ -203,7 +205,9 @@ private:
 
     GFile *m_dir = nullptr;
     GCancellable *m_cancellable = nullptr;
-    QObject *m_crowPoller = nullptr; // crow-files: replaces m_monitor on Drive/NAS
+    // crow-files: Drive/NAS folders: polled instead of watched, shown from
+    // memory when unreachable (crow/app/NetworkFolder.h).
+    crow::NetworkFolder *m_crowFolder = nullptr;
     GFileMonitor *m_monitor = nullptr;
     gulong m_monitorHandler = 0;
 

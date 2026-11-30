@@ -1,7 +1,6 @@
 #include "DirectoryModel.h"
 
-#include "FolderPoller.h" // crow-files
-#include "QuickStat.h"    // crow-files
+#include "NetworkFolder.h" // crow-files
 #include "Location.h"
 
 #include <QDir>
@@ -153,7 +152,7 @@ void DirectoryModel::cancelInFlight()
 
 void DirectoryModel::teardownMonitor()
 {
-    delete std::exchange(m_crowPoller, nullptr); // crow-files
+    delete std::exchange(m_crowFolder, nullptr); // crow-files
     if (!m_monitor)
         return;
     if (m_monitorHandler) {
@@ -213,6 +212,28 @@ void DirectoryModel::beginLoad()
         g_object_unref(m_dir);
     m_dir = Location::make(m_path);
 
+    // crow-files: a Drive/NAS folder that can't be reached is shown from
+    // memory instead of listed (each attempt would leave a thread stuck).
+    if (Location::isLocal(m_path) && crow::NetworkFolder::applies(m_path)) {
+        m_crowFolder = new crow::NetworkFolder(m_path, {
+            .entries = [this] { return m_entries; },
+            .names = [this] { return allNames(); },
+            .refresh = [this](const QString &name) { queueRefresh(name); },
+            .show = [this](const QList<FileEntry> &rows) {
+                beginResetModel();
+                m_entries = rows;
+                rebuildIndex();
+                endResetModel();
+                Q_EMIT countChanged();
+            },
+            .abandonLoad = [this] { ++m_generation; cancelInFlight(); setLoading(false); },
+            .setMessage = [this](const QString &text) { setErrorMessage(text); },
+            .reload = [this] { reload(); },
+        }, this);
+        if (!m_crowFolder->begin())
+            return;
+    }
+
     m_cancellable = g_cancellable_new();
 
     auto *ctx = new CallbackCtx{ this, m_generation, {} };
@@ -231,12 +252,9 @@ void DirectoryModel::armMonitor(GFile *dir)
 {
     // crow-files: no inotify watch on Drive/NAS folders. Setting it up blocks
     // this thread on a slow mount (for good on a dead one), and it misses
-    // changes made elsewhere: poll the folder's names off-thread instead.
-    if (Location::isLocal(m_path) && crow::isNetworkPath(m_path)) {
-        m_crowPoller = new crow::FolderPoller(
-            m_path, [this] { return allNames(); }, [this](const QString &name) { queueRefresh(name); }, this);
+    // changes made elsewhere: m_crowFolder polls the folder off-thread instead.
+    if (m_crowFolder)
         return;
-    }
     GError *error = nullptr;
     // WATCH_MOVES turns a rename into one RENAMED event instead of a
     // DELETE/CREATE pair, which is what lets selection survive a rename.
@@ -274,12 +292,16 @@ void DirectoryModel::onEnumerateReady(GObject *source, GAsyncResult *res, gpoint
         } else if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
             model->setErrorMessage(QString::fromUtf8(error ? error->message : "Could not open folder"));
         }
-        g_clear_error(&error);
         model->setLoading(false);
+        if (model->m_crowFolder) // crow-files
+            model->m_crowFolder->finished(error);
+        g_clear_error(&error);
         delete ctx;
         return;
     }
 
+    if (model->m_crowFolder) // crow-files
+        model->m_crowFolder->progress(false);
     g_file_enumerator_next_files_async(enumerator, kBatchSize, G_PRIORITY_DEFAULT,
                                        model->m_cancellable,
                                        &DirectoryModel::onNextFilesReady, ctx);
@@ -303,6 +325,8 @@ void DirectoryModel::onNextFilesReady(GObject *source, GAsyncResult *res, gpoint
                 model->setErrorMessage(QString::fromUtf8(error->message));
             model->setLoading(false);
             model->enqueueAllCounts();
+            if (model->m_crowFolder) // crow-files
+                model->m_crowFolder->finished(error);
         }
         g_clear_error(&error);
         if (infos)
@@ -313,6 +337,8 @@ void DirectoryModel::onNextFilesReady(GObject *source, GAsyncResult *res, gpoint
         return;
     }
 
+    if (model->m_crowFolder) // crow-files: may drop remembered rows first
+        model->m_crowFolder->progress(true);
     model->appendBatch(infos);
     g_list_free_full(infos, g_object_unref);
 
