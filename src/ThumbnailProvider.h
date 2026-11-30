@@ -82,6 +82,15 @@ class ThumbnailProvider : public QQuickAsyncImageProvider
 {
 public:
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
+
+    // crow-files: Crow Files answers Drive and NAS files itself (cache or
+    // crow-thumbd, never a decode); the hook returns nullptr for the rest.
+    using CrowHook = QQuickImageResponse *(*)(const QString &path, const ThumbnailCache::Version &expected,
+                                              int size);
+    static void setCrowHook(CrowHook hook) { s_crowHook = hook; }
+
+private:
+    static inline CrowHook s_crowHook = nullptr;
 };
 
 // What QML needs to decide whether to even ask for a thumbnail.

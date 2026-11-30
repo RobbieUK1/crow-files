@@ -78,6 +78,9 @@ public:
 
 Q_SIGNALS:
     void thumbnailReady(const QString &path, int size);
+    // No thumbnail this time (can't be made, skipped, gone, or its location
+    // is offline): a window waiting for it shows the file's icon.
+    void thumbnailUnavailable(const QString &path);
     void statusChanged();
     void becameIdle();
     void configLoaded();

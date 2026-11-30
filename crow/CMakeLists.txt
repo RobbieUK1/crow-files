@@ -110,3 +110,29 @@ if(OMANTA_BUILD_TESTS)
         add_dependencies(tst_slowfs crow-slowfs)
     endif()
 endif()
+
+# The app's side: Drive and NAS thumbnails come from crow-thumbd (linked
+# into omanta; hooked in from src/main.cpp and src/ThumbnailProvider.*).
+add_library(crow_app STATIC
+    app/ThumbHandoff.cpp
+    app/ThumbHandoff.h
+)
+set_target_properties(crow_app PROPERTIES AUTOMOC ON)
+target_include_directories(crow_app PUBLIC app ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus)
+target_link_libraries(omanta PRIVATE crow_app)
+
+if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
+    qt_add_executable(tst_handoff ${CMAKE_SOURCE_DIR}/tests/crow/tst_handoff.cpp
+        ${CMAKE_SOURCE_DIR}/src/ThumbnailProvider.cpp ${CMAKE_SOURCE_DIR}/src/ThumbnailProvider.h)
+    set_target_properties(tst_handoff PROPERTIES AUTOMOC ON)
+    target_link_libraries(tst_handoff PRIVATE crow_app Qt6::Test PkgConfig::GIO)
+    target_compile_definitions(tst_handoff PRIVATE CROW_SLOWFS_BIN="$<TARGET_FILE:crow-slowfs>")
+    add_dependencies(tst_handoff crow-slowfs crow-thumbd)
+    # Only ever inside the sandbox: own cache, a bus that starts nothing.
+    add_test(NAME tst_handoff
+             COMMAND ${CMAKE_COMMAND} -E env CROW_THUMBD_BIN=$<TARGET_FILE:crow-thumbd>
+                     sh ${CMAKE_SOURCE_DIR}/bin/crow-sandbox ${CMAKE_CURRENT_BINARY_DIR}/handoff-sandbox
+                     $<TARGET_FILE:tst_handoff>)
+    set_tests_properties(tst_handoff PROPERTIES TIMEOUT 120)
+endif()

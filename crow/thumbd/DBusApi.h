@@ -7,6 +7,7 @@
 //   SetPaused(b) / ScanNow()
 //   Status() -> s                              JSON (see Service::status)
 //   signal Ready(s path, i size)               a thumbnail is in the cache
+//   signal Unavailable(s path)                 none this time: show the icon
 //   signal StatusChanged(s json)
 //
 // Each caller is tracked by its bus name, so a window that crashes without
@@ -37,6 +38,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     Q_SCRIPTABLE void Ready(const QString &path, int size);
+    Q_SCRIPTABLE void Unavailable(const QString &path);
     Q_SCRIPTABLE void StatusChanged(const QString &json);
 
 private:

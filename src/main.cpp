@@ -12,6 +12,7 @@
 #include "Platform.h"
 #include "SystemTheme.h"
 #include "ThumbnailProvider.h"
+#include "ThumbHandoff.h" // crow-files
 
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -176,6 +177,7 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    crow::installThumbnailHandoff(); // crow-files: Drive/NAS thumbnails via crow-thumbd
     app.setApplicationName(QStringLiteral("omanta"));
     app.setApplicationDisplayName(QStringLiteral("Crow Files")); // crow-files: fork name
     app.setOrganizationDomain(QStringLiteral("omarchy.org"));

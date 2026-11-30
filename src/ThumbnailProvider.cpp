@@ -548,6 +548,9 @@ QQuickImageResponse *ThumbnailProvider::requestImageResponse(const QString &id,
     const int size = requestedSize.width() > 0 ? requestedSize.width() : 128;
     ThumbnailCache::Version expected;
     const QString path = Thumbnails::pathFromId(id, &expected);
+    if (s_crowHook) // crow-files
+        if (QQuickImageResponse *handled = s_crowHook(path, expected, size))
+            return handled;
     auto *response = new ThumbnailResponse(path, expected, size);
     QThreadPool::globalInstance()->start(response);
     return response;

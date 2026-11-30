@@ -401,6 +401,8 @@ void Service::onRendered(const RenderResult &result, LocationKind kind, Priority
                 missing.append(b);
         if (!missing.isEmpty())
             m_queue.push(result.path, kind, Priority::Visible, missing);
+    } else {
+        Q_EMIT thumbnailUnavailable(result.path);
     }
 
     pump();
@@ -700,8 +702,10 @@ void Service::prioritise(const QString &client, const QStringList &visible, cons
             continue;
         }
         LocationKind k;
-        if (m_health->isOffline(rootOf(path, &k)))
-            continue; // the window keeps its cached thumbnail or icon
+        if (m_health->isOffline(rootOf(path, &k))) {
+            Q_EMIT thumbnailUnavailable(path); // the window keeps its cached thumbnail or icon
+            continue;
+        }
         m_queue.push(path, k, Priority::Visible, { bucket });
     }
 

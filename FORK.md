@@ -17,7 +17,7 @@ separately and never conflict with upstream merges.
 
 | File | Why |
 | --- | --- |
-| `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`) |
+| `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off |
 | `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits |
 | `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
 | `README.md` | Crow Files header crediting omanta and 28allday, with links |
@@ -27,7 +27,7 @@ separately and never conflict with upstream merges.
 | `.gitignore` | Ignores makepkg output in `packaging/` |
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
-| `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too |
+| `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too. Also a `setCrowHook` hook in `ThumbnailProvider`, which hands Drive/NAS requests to `crow/app/ThumbHandoff` |
 
 ## Files added by the fork
 
@@ -47,6 +47,7 @@ separately and never conflict with upstream merges.
 | `crow/thumbd/DriveSource.*` | Google Drive's own thumbnails: rclone's sign-in (read only, refreshed in memory), folder listings via the Drive API, the changes feed |
 | `crow/common/RcloneMountCheck.*` | Mount health check for rclone mounts (shown by `crow-thumbd --mounts`) |
 | `crow/thumbd/EmbeddedPreview.*` | Previews inside photos and RAW files (exiv2, partial reads) and cover art in MP3/FLAC/M4A tags |
+| `crow/app/ThumbHandoff.*` | The app's side of "hand off, don't decode": Drive/NAS thumbnails come from the cache (checked without touching the file) or from crow-thumbd over D-Bus, never from a decode in the window |
 | `crow/thumbd/CacheRepair.*` | One-off re-save of thumbnails written before the `savePng` fix (only `Software=omanta` ones), run once by crow-thumbd |
 | `crow/thumbd/Crawler.*` | Folder walking on worker threads |
 | `crow/thumbd/Index.*` | `~/.local/share/crow-files/index.sqlite`: done / failed / retry-with-backoff, scan times |
@@ -59,6 +60,7 @@ separately and never conflict with upstream merges.
 | `bin/crow-sandbox` | Runs a dev build isolated: own settings/cache, private D-Bus that starts nothing by itself |
 | `bin/crow-slow-demo` | Mounts a fake slow drive of generated pictures for hands-on testing |
 | `tests/crow/tst_locationdetector.cpp` | Location detection tests (made-up mount tables only) |
+| `tests/crow/tst_handoff.cpp` | Hand-off against a real crow-thumbd and crow-slowfs, inside `bin/crow-sandbox` |
 | `tests/crow/tst_slowfs.cpp` | Simulator tests (temp directory only; skipped without FUSE) |
 | `tests/crow/tst_jobqueue.cpp`, `tst_locationsconfig.cpp`, `tst_thumbindex.cpp` | Unit tests for the queue, config and index |
 | `tests/crow/tst_drivesource.cpp` | Drive source against a pretend Google server in the test (never the real Drive) |

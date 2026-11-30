@@ -19,6 +19,7 @@ DBusApi::DBusApi(Service *service, QObject *parent)
         m_service->forgetClient(name);
     });
     connect(service, &Service::thumbnailReady, this, &DBusApi::Ready);
+    connect(service, &Service::thumbnailUnavailable, this, &DBusApi::Unavailable);
     connect(service, &Service::statusChanged, this, [this] {
         Q_EMIT StatusChanged(QString::fromUtf8(QJsonDocument(m_service->status()).toJson(QJsonDocument::Compact)));
     });
