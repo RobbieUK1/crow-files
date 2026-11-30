@@ -2,6 +2,7 @@
 // directory, with XDG_CACHE_HOME/CONFIG/DATA pointed there too. Nothing
 // real is read or written.
 
+#include "CacheRepair.h"
 #include "LocationDetector.h"
 #include "Service.h"
 #include "ThumbnailProvider.h"
@@ -21,13 +22,43 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <QUrl>
 
 #include <csignal>
+#include <gio/gio.h>
 #include <memory>
 
 using namespace crow;
 
 namespace {
+
+// What GNOME Files asks: does GLib accept this file's cached thumbnail?
+bool gioThumbnailValid(const QString &path, const char *size = "normal")
+{
+    GFile *file = g_file_new_for_path(QFile::encodeName(path).constData());
+    const QByteArray attr = QByteArray("thumbnail::is-valid-") + size;
+    GFileInfo *info = g_file_query_info(file, attr.constData(), G_FILE_QUERY_INFO_NONE, nullptr, nullptr);
+    const bool valid = info && g_file_info_get_attribute_boolean(info, attr.constData());
+    if (info)
+        g_object_unref(info);
+    g_object_unref(file);
+    return valid;
+}
+
+// A thumbnail as Qt saves it by default: long text compressed into zTXt.
+void writeOldStyleThumbnail(const QString &source, const QString &software)
+{
+    const QString cached = ThumbnailCache::cachePathFor(source, 128);
+    QDir().mkpath(QFileInfo(cached).absolutePath());
+    const QFileInfo info(source);
+    QImage image(64, 48, QImage::Format_ARGB32);
+    image.fill(Qt::darkCyan);
+    image.setText(QStringLiteral("Thumb::URI"), QString::fromLatin1(QUrl::fromLocalFile(source).toEncoded()));
+    image.setText(QStringLiteral("Thumb::MTime"), QString::number(info.lastModified().toSecsSinceEpoch()));
+    image.setText(QStringLiteral("Thumb::Size"), QString::number(info.size()));
+    image.setText(QStringLiteral("Software"), software);
+    QVERIFY(image.save(cached, "png"));
+}
 
 void writeImage(const QString &path, int w, int h, QColor color, const char *format = nullptr)
 {
@@ -142,6 +173,49 @@ private Q_SLOTS:
         m_other = m_root.filePath(QStringLiteral("other"));
         for (int i = 0; i < 5; ++i)
             writeImage(QStringLiteral("%1/o-%2.jpg").arg(m_other).arg(i), 600, 400, Qt::yellow);
+    }
+
+    void storedThumbnailsAreValidForGnome()
+    {
+        // A path long enough that Qt would have compressed its URI.
+        const QString source = m_root.filePath(QStringLiteral("gnome/A folder with a fairly long name/photo.png"));
+        writeImage(source, 300, 200, Qt::magenta);
+        QImage thumb(128, 85, QImage::Format_ARGB32);
+        thumb.fill(Qt::magenta);
+        ThumbnailCache::store(source, 128, thumb);
+        QVERIFY(gioThumbnailValid(source));
+        const QImage back = ThumbnailCache::loadValid(source, 128);
+        QCOMPARE(back.size(), thumb.size());
+        QCOMPARE(back.text(QStringLiteral("Software")), QStringLiteral("omanta"));
+    }
+
+    void cacheRepairFixesOldThumbnails()
+    {
+        const QString ours = m_root.filePath(QStringLiteral("gnome/old/one made by omanta before the fix.png"));
+        const QString theirs = m_root.filePath(QStringLiteral("gnome/old/one made by some other program.png"));
+        writeImage(ours, 300, 200, Qt::cyan);
+        writeImage(theirs, 300, 200, Qt::cyan);
+        writeOldStyleThumbnail(ours, QStringLiteral("omanta"));
+        writeOldStyleThumbnail(theirs, QStringLiteral("someone-else"));
+        QVERIFY(!gioThumbnailValid(ours));
+
+        const QString root = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+                             + QStringLiteral("/thumbnails");
+        const QByteArray otherBefore = [&] {
+            QFile f(ThumbnailCache::cachePathFor(theirs, 128));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        }();
+        CacheRepairResult r = repairPngText(root);
+        QCOMPARE(r.repaired, 1);
+        QCOMPARE(r.failed, 0);
+        QVERIFY(gioThumbnailValid(ours));
+        QVERIFY(!ThumbnailCache::loadValid(ours, 128).isNull());
+        QFile other(ThumbnailCache::cachePathFor(theirs, 128));
+        QVERIFY(other.open(QIODevice::ReadOnly));
+        QCOMPARE(other.readAll(), otherBefore); // someone else's file is left alone
+
+        r = repairPngText(root);
+        QCOMPARE(r.repaired, 0);
     }
 
     void cleanup()

@@ -1,5 +1,6 @@
 #include "Service.h"
 
+#include "CacheRepair.h"
 #include "CrowPaths.h"
 #include "DriveSource.h"
 #include "EmbeddedPreview.h"
@@ -11,6 +12,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QLoggingCategory>
+#include <QStandardPaths>
 
 Q_LOGGING_CATEGORY(lcThumbd, "crow.thumbd", QtInfoMsg)
 
@@ -71,6 +73,29 @@ Service::~Service()
     // process exit to clean up (main() exits hard in that case).
 }
 
+// Thumbnails saved before ThumbnailCache::savePng was fixed are invisible
+// to GNOME Files; re-save them once. A marker beside the index records it.
+void Service::repairCacheOnce()
+{
+    if (m_options.indexPath.isEmpty())
+        return;
+    const QString marker = QFileInfo(m_options.indexPath).absolutePath() + QStringLiteral("/png-text-repaired");
+    if (QFileInfo::exists(marker))
+        return;
+    const QString root = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+                         + QStringLiteral("/thumbnails");
+    m_crawlPool->start([root, marker] {
+        const CacheRepairResult r = repairPngText(root);
+        qCInfo(lcThumbd).noquote() << QStringLiteral("thumbnail cache repair: %1 checked, %2 re-saved for GNOME Files, %3 failed")
+                                          .arg(r.checked).arg(r.repaired).arg(r.failed);
+        if (r.failed == 0) {
+            QFile file(marker);
+            if (file.open(QIODevice::WriteOnly))
+                file.write("1\n");
+        }
+    });
+}
+
 void Service::start()
 {
     initEmbeddedPreviews(); // before any worker touches exiv2
@@ -87,6 +112,7 @@ void Service::start()
     m_crawlPool->setObjectName(QStringLiteral("crawl"));
     // Room for a couple of crawls stuck on a dead share without blocking the rest.
     m_crawlPool->setMaxThreadCount(4);
+    repairCacheOnce();
 
     m_health = new LocationHealth({ m_options.probeTimeoutMs, m_options.recheckMs, qMin(10000, m_options.stuckMs) }, this);
     connect(m_health, &LocationHealth::wentOffline, this, &Service::onWentOffline);

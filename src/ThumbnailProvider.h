@@ -54,6 +54,11 @@ public:
     static void markFailed(const QString &filePath, const Version &attempted);
     static void markFailed(const QString &filePath) { markFailed(filePath, Version::of(filePath)); }
     static bool hasFailed(const QString &filePath);
+    // crow-files: writes the image as PNG with its text (Thumb::URI ...) as
+    // plain tEXt chunks, atomically. Qt compresses long values into zTXt,
+    // which GLib's thumbnail check (GNOME Files) doesn't read, so it treated
+    // every thumbnail of a long path as invalid and made its own.
+    static bool savePng(const QImage &image, const QString &path);
 
     // Registered .thumbnailer handlers, keyed by MIME type. Parsed once.
     static bool canHandle(const QString &mimeType);

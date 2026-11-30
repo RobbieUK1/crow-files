@@ -27,6 +27,7 @@ separately and never conflict with upstream merges.
 | `.gitignore` | Ignores makepkg output in `packaging/` |
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
+| `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too |
 
 ## Files added by the fork
 
@@ -41,11 +42,12 @@ separately and never conflict with upstream merges.
 | `crow/thumbd/main.cpp` | `crow-thumbd`: the service, plus `--status`, `--watch-json`, `--pause`, `--resume`, `--scan-now`, `--classify`, `--mounts` |
 | `crow/thumbd/Service.*` | Queue, worker pools per location, watched folders, polling, local change watching |
 | `crow/thumbd/JobQueue.*` | Priority queue (visible > open folder > watched > background) |
-| `crow/thumbd/Renderer.*` | Sources in order: valid cache entry, Google Drive thumbnail, embedded preview / cover art, full decode (via omanta's `ThumbnailCache`, compiled in unchanged) |
+| `crow/thumbd/Renderer.*` | Sources in order: valid cache entry, Google Drive thumbnail, embedded preview / cover art, full decode (via omanta's `ThumbnailCache`, compiled in) |
 | `crow/thumbd/LocationHealth.*` | Is each network share reachable? Checks on throwaway threads with a time limit; offline shares are skipped and re-checked |
 | `crow/thumbd/DriveSource.*` | Google Drive's own thumbnails: rclone's sign-in (read only, refreshed in memory), folder listings via the Drive API, the changes feed |
 | `crow/common/RcloneMountCheck.*` | Mount health check for rclone mounts (shown by `crow-thumbd --mounts`) |
 | `crow/thumbd/EmbeddedPreview.*` | Previews inside photos and RAW files (exiv2, partial reads) and cover art in MP3/FLAC/M4A tags |
+| `crow/thumbd/CacheRepair.*` | One-off re-save of thumbnails written before the `savePng` fix (only `Software=omanta` ones), run once by crow-thumbd |
 | `crow/thumbd/Crawler.*` | Folder walking on worker threads |
 | `crow/thumbd/Index.*` | `~/.local/share/crow-files/index.sqlite`: done / failed / retry-with-backoff, scan times |
 | `crow/thumbd/LocationsConfig.*` | `~/.config/crow-files/locations.toml` (toml++), with line-numbered errors |

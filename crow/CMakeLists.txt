@@ -24,6 +24,7 @@ find_package(exiv2 REQUIRED) # 0.28 API (Exiv2::Image::UniquePtr)
 # Quick (for the image provider class in the same file), but no window or
 # QML engine is ever created.
 add_library(crow_thumbd_core STATIC
+    thumbd/CacheRepair.cpp thumbd/CacheRepair.h
     thumbd/Crawler.cpp thumbd/Crawler.h
     thumbd/DBusApi.cpp thumbd/DBusApi.h
     thumbd/DriveSource.cpp thumbd/DriveSource.h

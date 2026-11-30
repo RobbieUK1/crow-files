@@ -1,5 +1,6 @@
 #include "ThumbnailProvider.h"
 
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -9,12 +10,15 @@
 #include <QProcess>
 #include <QQuickImageResponse>
 #include <QRunnable>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QThreadPool>
 #include <QUrl>
 
 #include <gio/gio.h>
+
+#include <array>
 
 namespace {
 
@@ -115,6 +119,90 @@ ThumbnailCache::Version ThumbnailCache::Version::of(const QString &filePath)
     return { info.lastModified().toMSecsSinceEpoch(), info.size() };
 }
 
+// crow-files: see savePng in the header.
+namespace {
+
+quint32 pngCrc(const QByteArray &typeAndData)
+{
+    static const auto table = [] {
+        std::array<quint32, 256> t {};
+        for (quint32 n = 0; n < 256; ++n) {
+            quint32 c = n;
+            for (int k = 0; k < 8; ++k)
+                c = (c & 1) ? 0xedb88320u ^ (c >> 1) : c >> 1;
+            t[n] = c;
+        }
+        return t;
+    }();
+    quint32 c = 0xffffffffu;
+    for (const char ch : typeAndData)
+        c = table[(c ^ quint8(ch)) & 0xff] ^ (c >> 8);
+    return c ^ 0xffffffffu;
+}
+
+void appendChunk(QByteArray &out, const QByteArray &type, const QByteArray &data)
+{
+    const quint32 len = quint32(data.size());
+    const char lenBytes[4] = { char(len >> 24), char(len >> 16), char(len >> 8), char(len) };
+    out.append(lenBytes, 4);
+    const QByteArray body = type + data;
+    out.append(body);
+    const quint32 crc = pngCrc(body);
+    const char crcBytes[4] = { char(crc >> 24), char(crc >> 16), char(crc >> 8), char(crc) };
+    out.append(crcBytes, 4);
+}
+
+} // namespace
+
+bool ThumbnailCache::savePng(const QImage &image, const QString &path)
+{
+    // Write the pixels without text, then add the text as tEXt right after
+    // the header chunk, where readers that stop early still find it.
+    QImage pixels = image;
+    for (const QString &key : image.textKeys())
+        pixels.setText(key, QString());
+    QByteArray png;
+    {
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!pixels.save(&buffer, "png"))
+            return false;
+    }
+    static const QByteArray signature("\x89PNG\r\n\x1a\n", 8);
+    if (!png.startsWith(signature))
+        return false;
+
+    QByteArray out = signature;
+    qsizetype i = signature.size();
+    bool textAdded = false;
+    while (i + 12 <= png.size()) {
+        const quint32 len = (quint32(quint8(png[i])) << 24) | (quint32(quint8(png[i + 1])) << 16)
+                            | (quint32(quint8(png[i + 2])) << 8) | quint32(quint8(png[i + 3]));
+        const QByteArray type = png.mid(i + 4, 4);
+        const qsizetype end = i + 12 + qsizetype(len);
+        if (end > png.size())
+            return false;
+        // Qt writes empty values too; drop every text chunk and add our own.
+        if (type != "tEXt" && type != "zTXt" && type != "iTXt")
+            out.append(png.constData() + i, end - i);
+        if (type == "IHDR" && !textAdded) {
+            for (const QString &key : image.textKeys()) {
+                const QString value = image.text(key);
+                if (value.isEmpty())
+                    continue;
+                appendChunk(out, "tEXt", key.toLatin1() + '\0' + value.toLatin1());
+            }
+            textAdded = true;
+        }
+        i = end;
+    }
+
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(out) != out.size())
+        return false;
+    return file.commit();
+}
+
 void ThumbnailCache::store(const QString &filePath, int bucket, QImage image,
                            const Version &rendered)
 {
@@ -132,7 +220,7 @@ void ThumbnailCache::store(const QString &filePath, int bucket, QImage image,
     image.setText(QStringLiteral("X-Omanta::MTime-MSec"), QString::number(rendered.modifiedMSecs));
     image.setText(QStringLiteral("Software"), QStringLiteral("omanta"));
 
-    image.save(cached, "png");
+    savePng(image, cached); // crow-files: was image.save(cached, "png")
 }
 
 void ThumbnailCache::markFailed(const QString &filePath, const Version &attempted)
@@ -151,7 +239,7 @@ void ThumbnailCache::markFailed(const QString &filePath, const Version &attempte
                       QString::number(QDateTime::fromMSecsSinceEpoch(attempted.modifiedMSecs)
                                           .toSecsSinceEpoch()));
     marker1x1.setText(QStringLiteral("Thumb::Size"), QString::number(attempted.size));
-    marker1x1.save(marker, "png");
+    savePng(marker1x1, marker); // crow-files: was marker1x1.save(marker, "png")
 }
 
 bool ThumbnailCache::hasFailed(const QString &filePath)

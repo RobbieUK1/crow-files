@@ -83,6 +83,7 @@ Q_SIGNALS:
     void configLoaded();
 
 private:
+    void repairCacheOnce();
     struct Client
     {
         QStringList visible;
