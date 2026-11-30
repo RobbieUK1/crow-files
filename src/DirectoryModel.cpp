@@ -238,7 +238,8 @@ void DirectoryModel::beginLoad()
 
     auto *ctx = new CallbackCtx{ this, m_generation, {} };
     g_file_enumerate_children_async(m_dir,
-                                    FileEntry::queryAttributes(),
+                                    m_crowFolder ? crow::NetworkFolder::listingAttributes() // crow-files
+                                                 : FileEntry::queryAttributes(),
                                     G_FILE_QUERY_INFO_NONE,
                                     G_PRIORITY_DEFAULT,
                                     m_cancellable,
@@ -497,7 +498,8 @@ void DirectoryModel::flushPending()
         GFile *child = g_file_get_child(m_dir, name.toUtf8().constData());
         auto *ctx = new RefreshCtx{ batch, name };
         g_file_query_info_async(child,
-                                FileEntry::queryAttributes(),
+                                m_crowFolder ? crow::NetworkFolder::listingAttributes() // crow-files
+                                             : FileEntry::queryAttributes(),
                                 G_FILE_QUERY_INFO_NONE,
                                 G_PRIORITY_DEFAULT,
                                 m_cancellable,

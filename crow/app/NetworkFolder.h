@@ -70,6 +70,14 @@ public:
     // Drive or NAS folder (by its local path)?
     static bool applies(const QString &folder);
 
+    // What to ask GIO for when listing it: FileEntry's attributes, but the
+    // file type judged from the name only. The full type, and the icon
+    // (which GIO derives from it), make GIO open and read the start of any
+    // file whose name is ambiguous (every .png: image/png or image/apng?):
+    // on Drive that is a download per file, and a 200-photo folder took
+    // minutes to list. FileEntry::fromInfo builds the icon from the type.
+    static const char *listingAttributes();
+
     NetworkFolder(const QString &folder, Model model, QObject *parent, Timing timing);
     NetworkFolder(const QString &folder, Model model, QObject *parent)
         : NetworkFolder(folder, std::move(model), parent, Timing{})

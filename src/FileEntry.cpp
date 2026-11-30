@@ -78,10 +78,12 @@ FileEntry FileEntry::fromInfo(GFileInfo *info)
     entry.size = qint64(g_file_info_get_attribute_uint64(info,
                                                          G_FILE_ATTRIBUTE_STANDARD_SIZE));
 
-    if (const char *type = g_file_info_get_attribute_string(info,
-                                                            G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE)) {
-        entry.contentType = QString::fromUtf8(type);
-        if (char *description = g_content_type_get_description(type)) {
+    const char *mimeType = g_file_info_get_attribute_string(info, G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE);
+    if (!mimeType) // crow-files: Drive/NAS listings ask for the name-based type only
+        mimeType = g_file_info_get_attribute_string(info, G_FILE_ATTRIBUTE_STANDARD_FAST_CONTENT_TYPE);
+    if (mimeType) {
+        entry.contentType = QString::fromUtf8(mimeType);
+        if (char *description = g_content_type_get_description(mimeType)) {
             entry.typeDescription = QString::fromUtf8(description);
             g_free(description);
         }
@@ -148,8 +150,11 @@ FileEntry FileEntry::fromInfo(GFileInfo *info)
     // ("text-x-python", then "text-x-generic"). Keeping the whole list lets the
     // icon provider fall back through them against whatever theme is loaded.
     GIcon *icon = nullptr;
+    GIcon *typeIcon = nullptr; // crow-files: no icon asked for; built from the type
     if (GObject *obj = g_file_info_get_attribute_object(info, G_FILE_ATTRIBUTE_STANDARD_ICON))
         icon = G_ICON(obj);
+    else if (mimeType)
+        icon = typeIcon = g_content_type_get_icon(mimeType);
     if (icon) {
         if (G_IS_THEMED_ICON(icon)) {
             const gchar *const *names = g_themed_icon_get_names(G_THEMED_ICON(icon));
@@ -157,6 +162,8 @@ FileEntry FileEntry::fromInfo(GFileInfo *info)
                 entry.iconNames.append(QString::fromUtf8(names[i]));
         }
     }
+    if (typeIcon)
+        g_object_unref(typeIcon);
 
     if (entry.iconNames.isEmpty())
         entry.iconNames.append(entry.isDir ? QStringLiteral("folder")

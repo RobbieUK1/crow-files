@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QLoggingCategory>
 #include <QMultiHash>
 #include <QMutex>
 #include <QQuickImageResponse>
@@ -69,8 +70,11 @@ public:
 
 // Answers a request exactly once. Qt deletes the response only after
 // finished(), so it is alive while it is emitted.
+Q_LOGGING_CATEGORY(lcHandoff, "crow.handoff", QtWarningMsg)
+
 void finish(const std::shared_ptr<Waiter> &w, const QImage &image, const QString &error)
 {
+    qCDebug(lcHandoff).noquote() << (image.isNull() ? "no thumbnail:" : "thumbnail:") << w->path << error;
     HandoffResponse *r = nullptr;
     {
         QMutexLocker lock(&w->mutex);
@@ -290,6 +294,8 @@ QQuickImageResponse *handoffResponse(const QString &path, const ThumbnailCache::
 {
     if (!Handoff::instance() || !path.startsWith(QLatin1Char('/')) || !isSlowPath(path))
         return nullptr;
+    qCDebug(lcHandoff).noquote() << "asked for" << path << "size" << size << "mtime" << expected.modifiedMSecs
+                                 << "bytes" << expected.size;
     auto w = std::make_shared<Waiter>();
     w->path = path;
     w->expected = expected;

@@ -82,9 +82,10 @@ private Q_SLOTS:
         m_mount = m_root.filePath(QStringLiteral("mnt"));
         QDir().mkpath(m_mount);
         for (const char *p : { "Photos/a.jpg", "Photos/b.jpg", "Photos/Sub/c.jpg", "Photos/Deep/More/d.jpg",
-                               "Other/e.jpg", "Poll/one.txt" })
+                               "Other/e.jpg", "Poll/one.txt", "Pngs/one.png", "Pngs/two.png", "Pngs/notes.txt" })
             touch(m_backing + QLatin1Char('/') + QLatin1String(p));
         m_slowfs.start(QStringLiteral(CROW_SLOWFS_BIN), { m_backing, m_mount, QStringLiteral("--latency=0"),
+                                                          QStringLiteral("--op-log=") + m_root.filePath(QStringLiteral("ops.log")),
                                                           QStringLiteral("-f") });
         QVERIFY(m_slowfs.waitForStarted());
         QVERIFY(QTest::qWaitFor([&] { return QFileInfo::exists(m_mount + QStringLiteral("/Photos")); }, 10000));
@@ -170,11 +171,35 @@ private Q_SLOTS:
         QVERIFY(refreshed.isEmpty());
     }
 
+    // Listing a Drive/NAS folder reads no file contents. GIO peeks inside
+    // any file whose name leaves its type open (every .png) when asked for
+    // the full type or the icon: on Drive that was a download per file, and
+    // a folder of 200 PNGs took minutes to appear.
+    void listingReadsNoFiles()
+    {
+        QFile ops(m_root.filePath(QStringLiteral("ops.log")));
+        QVERIFY(ops.open(QIODevice::ReadWrite | QIODevice::Truncate));
+        DirectoryModel model;
+        model.setPath(m_mount + QStringLiteral("/Pngs"));
+        QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 3, 5000);
+        const int row = model.indexOfName(QStringLiteral("one.png"));
+        QVERIFY(row >= 0);
+        const QModelIndex index = model.index(row);
+        QCOMPARE(model.data(index, DirectoryModel::ContentTypeRole).toString(), QStringLiteral("image/png"));
+        QVERIFY(!model.data(index, DirectoryModel::IconSourceRole).toString().isEmpty());
+        QVERIFY(!model.data(index, DirectoryModel::TypeDescriptionRole).toString().isEmpty());
+        const QByteArray log = ops.readAll();
+        QVERIFY2(!log.contains("\topen\t") && !log.contains("\tread\t"), log.constData());
+        QVERIFY(log.contains("\treaddir\t")); // the log does work
+    }
+
     // Spec, "Offline handling": an offline location shows as unavailable,
     // with what it last contained (and so its cached thumbnails).
     void offlineFolderShowsWhatWasThere()
     {
         const QString photos = m_mount + QStringLiteral("/Photos");
+        crow::waitForFolderMemory();
+        const qsizetype rememberedBefore = QDir(crow::folderMemoryDir()).entryList(QDir::Files).size();
         {
             DirectoryModel model;
             model.setPath(photos);
@@ -182,7 +207,7 @@ private Q_SLOTS:
             QVERIFY(model.errorMessage().isEmpty());
         }
         crow::waitForFolderMemory();
-        QCOMPARE(QDir(crow::folderMemoryDir()).entryList(QDir::Files).size(), 1);
+        QCOMPARE(QDir(crow::folderMemoryDir()).entryList(QDir::Files).size(), rememberedBefore + 1);
 
         setOffline(true);
         auto back = qScopeGuard([&] { setOffline(false); });

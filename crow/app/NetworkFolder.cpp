@@ -47,6 +47,19 @@ bool isUnreachable(const GError *error)
 
 } // namespace
 
+const char *NetworkFolder::listingAttributes()
+{
+    static const QByteArray attributes = [] {
+        QList<QByteArray> parts = QByteArray(FileEntry::queryAttributes()).split(',');
+        parts.removeAll(QByteArrayLiteral(G_FILE_ATTRIBUTE_STANDARD_ICON));
+        for (QByteArray &part : parts)
+            if (part == G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE)
+                part = G_FILE_ATTRIBUTE_STANDARD_FAST_CONTENT_TYPE;
+        return parts.join(',');
+    }();
+    return attributes.constData();
+}
+
 bool NetworkFolder::applies(const QString &folder)
 {
     return folder.startsWith(QLatin1Char('/')) && isNetworkPath(folder);
