@@ -2,6 +2,7 @@
 
 #include "CrowPaths.h"
 #include "LocationDetector.h"
+#include "StallWatch.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -314,6 +315,7 @@ void installThumbnailHandoff()
 {
     if (!Handoff::instance())
         Handoff::instance() = new Handoff; // lives as long as the process
+    installStallWatch(); // only with CROW_STALL_LOG set
     ThumbnailProvider::setCrowHook(&handoffResponse);
 }
 

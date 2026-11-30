@@ -152,6 +152,8 @@ These defaults are starting values to tune. Watched folders can be set per folde
 
 - **Hand off, don't decode.** In Drive and NAS folders, omanta's in-app thumbnailer must not read whole files. It asks `crow-thumbd` and shows a placeholder until the thumbnail appears.
 - **Never freeze.** Confirm with the slow-storage simulation that listing and scrolling a slow mount never blocks the window for more than 100 ms. Fix any omanta code path that does.
+  - *Found and fixed (phase 2 step 2, 2026-11-30):* on a frozen mount the window blocked in `QDir::cdUp()` (every "go up"), in `Platform.isNavigable`/`isDir`/`exists` (every folder open), in the inotify watch set up for an open folder, and in the "is it a folder?" check when opening a window. Network paths now get a stat bounded at 50 ms, parents are worked out from the path text, and an open Drive/NAS folder is polled every 10 s instead of watched. `tests/crow/tst_nofreeze.cpp` checks each against a frozen mount; `CROW_STALL_LOG` measures a real session.
+  - Still synchronous: "Open with" looks up the file's type on click (`Platform::contentTypeOf`). One-off and user-initiated; left for later.
 - **Offline handling.** An offline NAS or a dead Drive mount shows as unavailable, and its cached thumbnails stay visible.
 - **Network-safe copies.** Check whether omanta's copies to Drive and NAS write to a temporary name and then rename. If not, add that, plus retry on brief disconnects and a slow-transfer warning.
 - **Sidebar indicators.** Reachability for NAS and Drive entries, and cache progress for watched folders.

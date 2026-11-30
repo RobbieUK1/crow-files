@@ -1,4 +1,6 @@
 #include "Platform.h"
+
+#include "QuickStat.h" // crow-files
 #include "Applications.h"
 #include "ArchiveEngine.h"
 #include "Location.h"
@@ -36,14 +38,17 @@ QString Platform::baseName(const QString &path) const
     return Location::displayName(path);
 }
 
+// crow-files: isDir, exists and isNavigable are called from QML on the
+// window's thread; crow::pathKind never waits long on a Drive/NAS path
+// (an unanswered one counts as not a folder, as existing, as navigable).
 bool Platform::isDir(const QString &path) const
 {
-    return QFileInfo(path).isDir();
+    return crow::pathKind(path) == crow::PathKind::Folder;
 }
 
 bool Platform::exists(const QString &path) const
 {
-    return QFileInfo::exists(path);
+    return crow::pathKind(path) != crow::PathKind::Missing;
 }
 
 bool Platform::isLocal(const QString &location) const
@@ -80,7 +85,8 @@ bool Platform::isNavigable(const QString &location) const
 {
     if (Location::isUri(location))
         return true;
-    return QFileInfo(location).isDir();
+    const crow::PathKind kind = crow::pathKind(location); // crow-files: was QFileInfo::isDir
+    return kind == crow::PathKind::Folder || kind == crow::PathKind::Unknown;
 }
 
 QStringList Platform::supportedSchemes() const
@@ -397,6 +403,8 @@ QStringList Platform::locationsFromUrls(const QVariantList &urls) const
 
 bool Platform::sameFilesystem(const QString &a, const QString &b) const
 {
+    if (const std::optional<bool> quick = crow::sameFilesystemQuick(a, b)) // crow-files: no I/O on Drive/NAS
+        return *quick;
     const auto filesystemId = [](const QString &location) -> QString {
         GFile *file = Location::make(location);
         GFileInfo *info = g_file_query_info(file, G_FILE_ATTRIBUTE_ID_FILESYSTEM,

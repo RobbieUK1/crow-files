@@ -1,4 +1,7 @@
 #include "DirectoryModel.h"
+
+#include "FolderPoller.h" // crow-files
+#include "QuickStat.h"    // crow-files
 #include "Location.h"
 
 #include <QDir>
@@ -150,6 +153,7 @@ void DirectoryModel::cancelInFlight()
 
 void DirectoryModel::teardownMonitor()
 {
+    delete std::exchange(m_crowPoller, nullptr); // crow-files
     if (!m_monitor)
         return;
     if (m_monitorHandler) {
@@ -225,6 +229,14 @@ void DirectoryModel::beginLoad()
 
 void DirectoryModel::armMonitor(GFile *dir)
 {
+    // crow-files: no inotify watch on Drive/NAS folders. Setting it up blocks
+    // this thread on a slow mount (for good on a dead one), and it misses
+    // changes made elsewhere: poll the folder's names off-thread instead.
+    if (Location::isLocal(m_path) && crow::isNetworkPath(m_path)) {
+        m_crowPoller = new crow::FolderPoller(
+            m_path, [this] { return allNames(); }, [this](const QString &name) { queueRefresh(name); }, this);
+        return;
+    }
     GError *error = nullptr;
     // WATCH_MOVES turns a rename into one RENAMED event instead of a
     // DELETE/CREATE pair, which is what lets selection survive a rename.

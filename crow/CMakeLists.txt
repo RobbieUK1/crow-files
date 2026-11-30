@@ -116,11 +116,33 @@ endif()
 add_library(crow_app STATIC
     app/ThumbHandoff.cpp
     app/ThumbHandoff.h
+    app/FolderPoller.cpp
+    app/FolderPoller.h
+    app/QuickStat.cpp
+    app/QuickStat.h
+    app/StallWatch.cpp
+    app/StallWatch.h
 )
 set_target_properties(crow_app PROPERTIES AUTOMOC ON)
 target_include_directories(crow_app PUBLIC app ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus)
 target_link_libraries(omanta PRIVATE crow_app)
+# omanta's own tests compile the hooked files too (src/DirectoryModel.cpp,
+# src/Application.cpp, src/Platform.cpp): link the fork's side into each one that does.
+set(_omanta_test_targets)
+if(TARGET tst_qmlviews)
+    list(APPEND _omanta_test_targets tst_qmlviews)
+endif()
+if(EXISTS ${CMAKE_SOURCE_DIR}/tests AND OMANTA_BUILD_TESTS)
+    get_property(_tests DIRECTORY ${CMAKE_SOURCE_DIR}/tests PROPERTY BUILDSYSTEM_TARGETS)
+    list(APPEND _omanta_test_targets ${_tests})
+endif()
+foreach(_t IN LISTS _omanta_test_targets)
+    get_target_property(_srcs ${_t} SOURCES)
+    if(_srcs MATCHES "src/(DirectoryModel|Application|Platform)\\.cpp")
+        target_link_libraries(${_t} PRIVATE crow_app)
+    endif()
+endforeach()
 
 if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
     qt_add_executable(tst_handoff ${CMAKE_SOURCE_DIR}/tests/crow/tst_handoff.cpp
@@ -135,4 +157,24 @@ if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
                      sh ${CMAKE_SOURCE_DIR}/bin/crow-sandbox ${CMAKE_CURRENT_BINARY_DIR}/handoff-sandbox
                      $<TARGET_FILE:tst_handoff>)
     set_tests_properties(tst_handoff PROPERTIES TIMEOUT 120)
+endif()
+
+# The freeze check: omanta's path checks and folder model against a frozen
+# crow-slowfs mount. Built from the same sources as omanta's own tests.
+if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
+    qt_add_executable(tst_nofreeze ${CMAKE_SOURCE_DIR}/tests/crow/tst_nofreeze.cpp
+        ${CMAKE_SOURCE_DIR}/src/Location.cpp
+        ${CMAKE_SOURCE_DIR}/src/Platform.cpp
+        ${CMAKE_SOURCE_DIR}/src/Applications.cpp
+        ${CMAKE_SOURCE_DIR}/src/ArchiveEngine.cpp
+        ${CMAKE_SOURCE_DIR}/src/DirectoryModel.cpp
+        ${CMAKE_SOURCE_DIR}/src/FileEntry.cpp)
+    set_target_properties(tst_nofreeze PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_nofreeze PRIVATE QT_NO_KEYWORDS CROW_SLOWFS_BIN="$<TARGET_FILE:crow-slowfs>")
+    target_include_directories(tst_nofreeze PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(tst_nofreeze PRIVATE crow_app Qt6::Test Qt6::QmlIntegration PkgConfig::GIO
+        PkgConfig::LIBARCHIVE PkgConfig::TINYSPARQL)
+    add_dependencies(tst_nofreeze crow-slowfs)
+    add_test(NAME tst_nofreeze COMMAND tst_nofreeze)
+    set_tests_properties(tst_nofreeze PROPERTIES TIMEOUT 120 ENVIRONMENT "GIO_USE_VFS=local;GIO_USE_VOLUME_MONITOR=unix")
 endif()

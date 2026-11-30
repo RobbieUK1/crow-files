@@ -203,6 +203,7 @@ private:
 
     GFile *m_dir = nullptr;
     GCancellable *m_cancellable = nullptr;
+    QObject *m_crowPoller = nullptr; // crow-files: replaces m_monitor on Drive/NAS
     GFileMonitor *m_monitor = nullptr;
     gulong m_monitorHandler = 0;
 

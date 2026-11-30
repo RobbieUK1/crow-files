@@ -148,10 +148,12 @@ QString parent(const QString &location)
     if (!isUri(location)) {
         if (location.isEmpty() || location == QLatin1String("/"))
             return {};
-        QDir dir(location);
-        if (!dir.cdUp())
+        // crow-files: worked out from the text. QDir::cdUp() checks the
+        // parent exists, which blocks the window on a slow or dead mount.
+        const QString clean = QDir::cleanPath(QFileInfo(location).absoluteFilePath());
+        if (clean == QLatin1String("/"))
             return {};
-        return dir.absolutePath();
+        return QFileInfo(clean).absolutePath();
     }
 
     // Syntactic, not through g_file_get_parent: for an unmounted URI GIO's

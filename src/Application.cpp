@@ -3,6 +3,8 @@
 
 #include <QDir>
 #include <QFileInfo>
+
+#include "QuickStat.h" // crow-files
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -42,7 +44,11 @@ QObject *Application::createWindow(const QString &path, const QString &selectNam
     QString target = Location::clean(path);
     // URIs are taken on trust — a sync stat of a remote location would block,
     // and the model reports an unreachable one properly once the tab is up.
-    if (target.isEmpty() || (!Location::isUri(target) && !QFileInfo(target).isDir()))
+    // crow-files: crow::pathKind never waits long on a Drive/NAS path; an
+    // unanswered one opens as a folder and the view reports it.
+    const crow::PathKind kind = target.isEmpty() || Location::isUri(target) ? crow::PathKind::Unknown
+                                                                            : crow::pathKind(target);
+    if (target.isEmpty() || kind == crow::PathKind::File || kind == crow::PathKind::Missing)
         target = QDir::homePath();
 
     QQmlComponent component(m_engine, QUrl(QLatin1String(kWindowUrl)));
@@ -104,9 +110,10 @@ void Application::openPaths(const QStringList &paths, bool newWindow)
             folder = Location::clean(path);
         } else {
             const QFileInfo info(path);
-            if (info.isDir()) {
+            const crow::PathKind kind = crow::pathKind(path); // crow-files: was info.isDir()/exists()
+            if (kind == crow::PathKind::Folder || kind == crow::PathKind::Unknown) {
                 folder = info.absoluteFilePath();
-            } else if (info.exists()) {
+            } else if (kind == crow::PathKind::File) {
                 folder = info.absolutePath();
                 select = info.fileName();
             }
@@ -147,7 +154,8 @@ QString revealFolder(const QString &path)
     if (Location::isUri(path))
         return Location::clean(path);
     const QFileInfo info(path);
-    return info.isDir() ? info.absoluteFilePath() : info.absolutePath();
+    // crow-files: was info.isDir(), which can block on a dead mount
+    return crow::pathKind(path) == crow::PathKind::Folder ? info.absoluteFilePath() : info.absolutePath();
 }
 
 } // namespace
@@ -177,7 +185,8 @@ void Application::showItems(const QStringList &paths)
 
     for (const QString &parent : parents) {
         const QString first = byParent.value(parent).constFirst();
-        openWindow(parent, QFileInfo(first).isDir() ? QString() : QFileInfo(first).fileName());
+        openWindow(parent, crow::pathKind(first) == crow::PathKind::Folder // crow-files: was isDir()
+                               ? QString() : QFileInfo(first).fileName());
     }
 }
 
@@ -196,7 +205,8 @@ void Application::showItemProperties(const QStringList &paths)
         // The window this call created, not whichever one happens to be showing
         // the folder — an older window on the same path would swallow the
         // dialog and leave the new one blank.
-        QObject *window = createWindow(parent, first.isDir() ? QString() : first.fileName());
+        QObject *window = createWindow(parent, crow::pathKind(first.filePath()) == crow::PathKind::Folder // crow-files
+                                                   ? QString() : first.fileName());
         if (!window)
             continue;
 
