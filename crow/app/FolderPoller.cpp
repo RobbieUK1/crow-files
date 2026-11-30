@@ -83,3 +83,5 @@ void FolderPoller::onListed(const QSet<QString> &names, bool ok)
 }
 
 } // namespace crow
+
+#include "moc_FolderPoller.cpp" // own object file: using one class never pulls in the others

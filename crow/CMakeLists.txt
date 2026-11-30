@@ -115,6 +115,8 @@ endif()
 # The app's side: Drive and NAS thumbnails come from crow-thumbd (linked
 # into omanta; hooked in from src/main.cpp and src/ThumbnailProvider.*).
 add_library(crow_app STATIC
+    app/AppHealth.cpp
+    app/AppHealth.h
     app/ThumbHandoff.cpp
     app/ThumbHandoff.h
     app/FolderMemory.cpp
@@ -127,6 +129,8 @@ add_library(crow_app STATIC
     app/NetworkTransfer.h
     app/QuickStat.cpp
     app/QuickStat.h
+    app/SidebarStatus.cpp
+    app/SidebarStatus.h
     app/StallWatch.cpp
     app/StallWatch.h
 )

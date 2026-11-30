@@ -353,7 +353,8 @@ Rectangle {
                     textFormat: Text.PlainText
                     anchors.left: icon.right
                     anchors.leftMargin: 8
-                    anchors.right: ejectButton.visible ? ejectButton.left : parent.right
+                    anchors.right: crowBadge.visible ? crowBadge.left
+                                 : ejectButton.visible ? ejectButton.left : parent.right
                     anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.name
@@ -361,6 +362,31 @@ Rectangle {
                          : row.mountable || row.placeholder ? Colors.textDim : Colors.text
                     font.pixelSize: 13
                     elide: Text.ElideRight
+                }
+
+                // crow-files: Drive/NAS reachability and thumbnail progress
+                // (crow/app/SidebarStatus.h): "•" reachable, "offline",
+                // "42%" thumbnails being made; the tooltip says more.
+                Text {
+                    id: crowBadge
+
+                    readonly property var status: Platform.crowStatusRevision >= 0
+                                                  ? Platform.crowStatus(row.location) : ({})
+                    textFormat: Text.PlainText
+                    anchors.right: ejectButton.visible ? ejectButton.left : parent.right
+                    anchors.rightMargin: ejectButton.visible ? 6 : 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: text !== "" && !row.placeholder
+                    text: status.badge || ""
+                    color: status.level === "offline" ? Colors.error
+                         : row.current ? Colors.selectionText : Colors.textDim
+                    opacity: status.level === "ok" ? 0.6 : 1
+                    font.pixelSize: 11
+
+                    HoverHandler { id: crowBadgeHover }
+                    ToolTip.visible: crowBadgeHover.hovered && (crowBadge.status.tooltip || "") !== ""
+                    ToolTip.text: crowBadge.status.tooltip || ""
+                    ToolTip.delay: 400
                 }
 
                 Text {

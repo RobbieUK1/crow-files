@@ -1,5 +1,6 @@
 #include "NetworkFolder.h"
 
+#include "AppHealth.h"
 #include "FolderMemory.h"
 #include "FolderPoller.h"
 #include "LocationDetector.h"
@@ -15,13 +16,6 @@ namespace crow {
 
 Q_LOGGING_CATEGORY(lcFolder, "crow.folder", QtWarningMsg)
 
-LocationHealth &locationHealth()
-{
-    // Quicker than crow-thumbd's: someone is looking at the folder.
-    static LocationHealth *health = new LocationHealth({ .probeTimeoutMs = 4000, .recheckMs = 5000,
-                                                         .minProbeGapMs = 3000 });
-    return *health;
-}
 
 namespace {
 
@@ -264,3 +258,5 @@ QString NetworkFolder::locationName() const
 }
 
 } // namespace crow
+
+#include "moc_NetworkFolder.cpp" // own object file: using one class never pulls in the others

@@ -10,12 +10,17 @@
 #include "Location.h"
 #include "Platform.h"
 #include "QuickStat.h"
+#include "SidebarStatus.h"
+#include "AppHealth.h"
+#include "LocationHealth.h"
 
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -122,6 +127,10 @@ private Q_SLOTS:
         const QString file = m_mount + QStringLiteral("/Other/e.jpg");
         Platform platform;
 
+        // Telling where a path is never looks at the mount (not even its
+        // top folder, which the shortcut-following must step over).
+        quick("isNetworkPath", [&] { QVERIFY(crow::isNetworkPath(m_mount + QStringLiteral("/Photos/Brand/New"))); });
+
         bool navigable = false, isDir = true, exists = false;
         quick("isNavigable", [&] { navigable = platform.isNavigable(sub); });
         QVERIFY(navigable); // unanswered: open it, the view reports the trouble
@@ -191,6 +200,55 @@ private Q_SLOTS:
         const QByteArray log = ops.readAll();
         QVERIFY2(!log.contains("\topen\t") && !log.contains("\tread\t"), log.constData());
         QVERIFY(log.contains("\treaddir\t")); // the log does work
+    }
+
+    // Spec, "Sidebar indicators": reachability for Drive/NAS entries,
+    // thumbnail progress for watched folders.
+    void sidebarIndicators()
+    {
+        crow::SidebarStatus &status = crow::SidebarStatus::instance();
+        QSignalSpy changed(&status, &crow::SidebarStatus::changed);
+
+        // A watched (local) folder: progress from crow-thumbd's status.
+        const QString watched = m_backing + QStringLiteral("/Photos");
+        const auto serviceSays = [&](int files, int queued, bool scanning) {
+            QJsonObject w { { QStringLiteral("path"), watched }, { QStringLiteral("files"), files },
+                            { QStringLiteral("queued"), queued }, { QStringLiteral("scanning"), scanning } };
+            status.setServiceStatus({ { QStringLiteral("watches"), QJsonArray { w } } });
+        };
+        serviceSays(200, 50, false);
+        QVariantMap info = status.info(watched);
+        QCOMPARE(info.value(QStringLiteral("badge")).toString(), QStringLiteral("75%"));
+        QVERIFY(info.value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("150 of 200 ready")));
+        QCOMPARE(status.info(watched + QStringLiteral("/Sub")).value(QStringLiteral("badge")).toString(),
+                 QStringLiteral("75%")); // inside it too
+        QCOMPARE(status.info(m_backing + QStringLiteral("/Other")).value(QStringLiteral("badge")).toString(), QString());
+        serviceSays(200, 0, false);
+        info = status.info(watched);
+        QCOMPARE(info.value(QStringLiteral("badge")).toString(), QString()); // local and done: nothing
+        QVERIFY(info.value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("all 200 ready")));
+        QTRY_VERIFY(changed.count() > 0);
+
+        // A Drive/NAS entry: checked in the background, then a dot.
+        const QString remote = m_mount + QStringLiteral("/Other");
+        quick("info (first look)", [&] { info = status.info(remote); });
+        QVERIFY(info.value(QStringLiteral("network")).toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(status.info(remote).value(QStringLiteral("level")).toString(), QStringLiteral("ok"), 5000);
+        QCOMPARE(status.info(remote).value(QStringLiteral("badge")).toString(), QStringLiteral("•"));
+
+        // Gone: says offline (here prompted at once; the sidebar's own
+        // check comes round every 30 s).
+        setOffline(true);
+        auto back = qScopeGuard([&] { setOffline(false); });
+        crow::locationHealth().probe(m_mount, crow::LocationKind::Nas);
+        QTRY_COMPARE_WITH_TIMEOUT(status.info(remote).value(QStringLiteral("badge")).toString(), QStringLiteral("offline"),
+                                  5000);
+        quick("info (offline)", [&] { info = status.info(remote); });
+        QVERIFY(info.value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("Can't reach")));
+        back.dismiss();
+        setOffline(false);
+        QTRY_COMPARE_WITH_TIMEOUT(status.info(remote).value(QStringLiteral("level")).toString(), QStringLiteral("ok"), 10000);
+        status.setServiceStatus({});
     }
 
     // Spec, "Offline handling": an offline location shows as unavailable,

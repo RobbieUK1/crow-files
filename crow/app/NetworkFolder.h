@@ -22,6 +22,7 @@
 // A location already known to be offline isn't listed at all (each attempt
 // would leave another thread stuck on the dead mount).
 
+#include "AppHealth.h"
 #include "FileEntry.h"
 #include "FolderMemory.h"
 
@@ -36,11 +37,6 @@
 namespace crow {
 
 class FolderPoller;
-class LocationHealth;
-
-// The window's one view of which locations answer (shared by every folder,
-// window and, later, the sidebar).
-LocationHealth &locationHealth();
 
 class NetworkFolder : public QObject
 {

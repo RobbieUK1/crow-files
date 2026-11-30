@@ -1,6 +1,7 @@
 #include "Platform.h"
 
-#include "QuickStat.h" // crow-files
+#include "QuickStat.h"
+#include "SidebarStatus.h" // crow-files
 #include "Applications.h"
 #include "ArchiveEngine.h"
 #include "Location.h"
@@ -21,6 +22,17 @@
 Platform::Platform(QObject *parent)
     : QObject(parent)
 {
+    // crow-files: sidebar indicators
+    connect(&crow::SidebarStatus::instance(), &crow::SidebarStatus::changed, this, [this] {
+        ++m_crowStatusRevision;
+        Q_EMIT crowStatusChanged();
+    });
+}
+
+// crow-files
+QVariantMap Platform::crowStatus(const QString &location) const
+{
+    return crow::SidebarStatus::instance().info(location);
 }
 
 QString Platform::homePath() const

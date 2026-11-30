@@ -3,6 +3,9 @@
 #include "LocationDetector.h"
 #include "RcloneMountCheck.h"
 
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QTest>
 
 using crow::LocationDetector;
@@ -67,6 +70,41 @@ class TestLocationDetector : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    // Bookmarks like ~/NAS/Plex are shortcuts into the GVfs mount: followed
+    // on local disks, never inside a network mount.
+    void followsShortcutsOnLocalDisksOnly()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString root = tmp.path();
+        const QString gvfs = root + QStringLiteral("/gvfs");
+        const QString share = gvfs + QStringLiteral("/smb-share:server=nas,share=plex");
+        QVERIFY(QDir().mkpath(share));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/home/NAS")));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/local")));
+        QVERIFY(QFile::link(share, root + QStringLiteral("/home/NAS/Plex")));                 // absolute
+        QVERIFY(QFile::link(QStringLiteral("NAS/Plex"), root + QStringLiteral("/home/Rel")));  // relative
+        QVERIFY(QFile::link(root + QStringLiteral("/local"), share + QStringLiteral("/Trap"))); // inside the share
+
+        const QByteArray mountInfo = "36 35 0:30 / " + QFile::encodeName(root) + " rw - ext4 /dev/sda1 rw\n"
+                                     "90 36 0:50 / " + QFile::encodeName(gvfs) + " rw - fuse.gvfsd-fuse gvfsd-fuse rw\n";
+        crow::LocationDetector d = crow::LocationDetector::fromText(mountInfo, {});
+        QCOMPARE(d.classify(root + QStringLiteral("/home/NAS/Plex/TV")).kind, crow::LocationKind::Local); // off by default
+        d.setFollowLinks(true);
+
+        crow::LocationInfo info = d.classify(root + QStringLiteral("/home/NAS/Plex/TV"));
+        QCOMPARE(info.kind, crow::LocationKind::Nas);
+        QCOMPARE(info.path, share + QStringLiteral("/TV"));
+        QCOMPARE(d.classify(root + QStringLiteral("/home/Rel/TV")).path, share + QStringLiteral("/TV"));
+        // A shortcut inside the share is not looked at.
+        info = d.classify(root + QStringLiteral("/home/NAS/Plex/Trap/x"));
+        QCOMPARE(info.kind, crow::LocationKind::Nas);
+        QCOMPARE(info.path, share + QStringLiteral("/Trap/x"));
+        // Plain local paths are unchanged.
+        QCOMPARE(d.classify(root + QStringLiteral("/local/a")).path, root + QStringLiteral("/local/a"));
+        QCOMPARE(d.classify(root + QStringLiteral("/local/a")).kind, crow::LocationKind::Local);
+    }
+
     void parsesMountInfo()
     {
         const auto mounts = LocationDetector::parseMountInfo(kMountInfo);

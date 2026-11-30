@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 
 // Small bridge for the things QML cannot do itself: launching files with their
 // default application, opening a terminal, and formatting sizes the way the
@@ -12,8 +13,14 @@ class Platform : public QObject
 {
     Q_OBJECT
 
+    // crow-files: sidebar indicators for Drive/NAS and watched folders
+    // (crow/app/SidebarStatus.h). Bindings read the revision to update.
+    Q_PROPERTY(int crowStatusRevision READ crowStatusRevision NOTIFY crowStatusChanged)
+
 public:
     explicit Platform(QObject *parent = nullptr);
+    int crowStatusRevision() const { return m_crowStatusRevision; } // crow-files
+    Q_INVOKABLE QVariantMap crowStatus(const QString &location) const; // crow-files
 
     Q_INVOKABLE QString homePath() const;
     Q_INVOKABLE QString parentPath(const QString &path) const;
@@ -126,4 +133,10 @@ public:
 
     // Splits a path into its components for the breadcrumb bar.
     Q_INVOKABLE QVariantList pathCrumbs(const QString &path) const;
+
+Q_SIGNALS:
+    void crowStatusChanged(); // crow-files
+
+private:
+    int m_crowStatusRevision = 0; // crow-files
 };

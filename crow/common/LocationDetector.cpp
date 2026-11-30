@@ -3,11 +3,20 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QUrl>
 
 #include <algorithm>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace crow {
+
+struct LocationDetector::LinkCache
+{
+    QMutex mutex;
+    QHash<QString, QString> resolved;
+};
 
 namespace {
 
@@ -157,6 +166,7 @@ LocationDetector LocationDetector::fromText(const QByteArray &mountInfo, const Q
                          return a.mountPoint.size() > b.mountPoint.size();
                      });
     detector.m_rcloneTypes = parseRcloneTypes(rcloneConf);
+    detector.m_linkCache = std::make_shared<LinkCache>();
     return detector;
 }
 
@@ -179,7 +189,80 @@ LocationDetector LocationDetector::fromSystem()
         if (file.open(QIODevice::ReadOnly))
             rcloneConf = file.readAll();
     }
-    return fromText(mountInfo, rcloneConf);
+    LocationDetector detector = fromText(mountInfo, rcloneConf);
+    detector.setFollowLinks(true);
+    return detector;
+}
+
+
+bool LocationDetector::onNetworkMount(const QString &path) const
+{
+    for (const MountEntry &mount : m_mounts) {
+        if (!isUnder(path, mount.mountPoint))
+            continue;
+        // Longest first: this is the mount the path is on.
+        const QString &fs = mount.fsType;
+        return fs.startsWith(QLatin1String("fuse")) || fs == QLatin1String("cifs") || fs == QLatin1String("smb3")
+            || fs == QLatin1String("smbfs") || fs.startsWith(QLatin1String("nfs")) || fs == QLatin1String("9p")
+            || fs == QLatin1String("ceph") || fs == QLatin1String("afs") || fs == QLatin1String("davfs");
+    }
+    return false;
+}
+
+QString LocationDetector::followLocalLinks(const QString &input) const
+{
+    if (!m_followLinks || !m_linkCache || !input.startsWith(QLatin1Char('/')))
+        return input;
+    {
+        QMutexLocker lock(&m_linkCache->mutex);
+        const auto it = m_linkCache->resolved.constFind(input);
+        if (it != m_linkCache->resolved.cend())
+            return it.value();
+    }
+    QString done = QStringLiteral("/");
+    QStringList rest = input.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    int hops = 0;
+    while (!rest.isEmpty()) {
+        if (onNetworkMount(done)) {
+            // Inside a Drive/NAS mount: the rest is taken as written.
+            done = QDir::cleanPath(done + QLatin1Char('/') + rest.join(QLatin1Char('/')));
+            break;
+        }
+        const QString part = rest.takeFirst();
+        if (part == QLatin1String("."))
+            continue;
+        if (part == QLatin1String("..")) {
+            done = done == QLatin1String("/") ? done : QFileInfo(done).path();
+            continue;
+        }
+        const QString next = done == QLatin1String("/") ? done + part : done + QLatin1Char('/') + part;
+        if (onNetworkMount(next)) {
+            // A network mount's own top folder is on the network too: on a
+            // dead mount even lstat() of it never returns. Don't look.
+            done = next;
+            continue;
+        }
+        const QByteArray encoded = QFile::encodeName(next);
+        struct stat st {};
+        if (hops < 40 && ::lstat(encoded.constData(), &st) == 0 && S_ISLNK(st.st_mode)) {
+            char target[4096];
+            const ssize_t n = ::readlink(encoded.constData(), target, sizeof target - 1);
+            if (n > 0) {
+                ++hops;
+                const QString to = QFile::decodeName(QByteArray(target, n));
+                rest = to.split(QLatin1Char('/'), Qt::SkipEmptyParts) + rest;
+                if (to.startsWith(QLatin1Char('/')))
+                    done = QStringLiteral("/");
+                continue; // relative targets resolve against `done`
+            }
+        }
+        done = next;
+    }
+    QMutexLocker lock(&m_linkCache->mutex);
+    if (m_linkCache->resolved.size() > 20000)
+        m_linkCache->resolved.clear();
+    m_linkCache->resolved.insert(input, done);
+    return done;
 }
 
 LocationInfo LocationDetector::classify(const QString &pathOrUri) const
@@ -207,7 +290,8 @@ LocationInfo LocationDetector::classify(const QString &pathOrUri) const
         return info;
     }
 
-    const QString path = QDir::cleanPath(url.isLocalFile() ? url.toLocalFile() : pathOrUri);
+    const QString path = followLocalLinks(QDir::cleanPath(url.isLocalFile() ? url.toLocalFile() : pathOrUri));
+    info.path = path;
 
     for (const MountEntry &mount : m_mounts) {
         if (!isUnder(path, mount.mountPoint))

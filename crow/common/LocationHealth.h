@@ -68,6 +68,7 @@ public:
 Q_SIGNALS:
     void wentOffline(const QString &root, const QString &reason);
     void cameOnline(const QString &root);
+    void checked(const QString &root); // a check finished (either way)
 
 private:
     struct Link; // lets a late probe thread find us, or find we're gone

@@ -28,12 +28,13 @@ separately and never conflict with upstream merges.
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
 | `src/Application.cpp` | "Is it a folder?" when opening windows goes through `crow::pathKind` (never waits long on Drive/NAS) |
-| `src/Platform.cpp` | `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table |
+| `src/Platform.{h,cpp}` | `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
 | `src/Location.cpp` | `parent()` worked out from the path text: `QDir::cdUp()` stat'ed the parent and froze the window on a dead mount (also an upstream bug) |
 | `src/DirectoryModel.{h,cpp}` | Drive/NAS folders are handed to `crow::NetworkFolder` (hooks in `beginLoad`, `armMonitor` and the two listing callbacks): polled instead of watched with inotify, shown from memory when unreachable, and listed with `NetworkFolder::listingAttributes()` (no file reads) |
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
 | `src/FileOperationWorker.cpp` | File copies go through `crow::withRetry` (Drive/NAS: retried after a dropped connection); `copyStaged` reports temporary folders it couldn't remove, which are removed afterwards |
 | `src/FileOperations.{h,cpp}` | A `crow::TransferPace` words slow or stalled Drive/NAS copies on the progress line |
+| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button |
 | `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too. Also a `setCrowHook` hook in `ThumbnailProvider`, which hands Drive/NAS requests to `crow/app/ThumbHandoff` |
 
 ## Files added by the fork
@@ -44,7 +45,7 @@ separately and never conflict with upstream merges.
 | `CLAUDE.md` | Rules for AI agents working in this repo |
 | `docs/SPEC.md` | The Crow Files spec (v2) |
 | `crow/CMakeLists.txt` | Builds everything below; tests are registered here too |
-| `crow/common/LocationDetector.*` | Local / NAS / Drive detection from mountinfo + rclone.conf (shared code) |
+| `crow/common/LocationDetector.*` | Local / NAS / Drive detection from mountinfo + rclone.conf (shared code); follows shortcuts on local disks (`~/NAS/Plex` -> GVfs) without looking inside network mounts |
 | `crow/common/CrowPaths.h` | Fork config/data paths and D-Bus names |
 | `crow/thumbd/main.cpp` | `crow-thumbd`: the service, plus `--status`, `--watch-json`, `--pause`, `--resume`, `--scan-now`, `--classify`, `--mounts` |
 | `crow/thumbd/Service.*` | Queue, worker pools per location, watched folders, polling, local change watching |
@@ -59,6 +60,8 @@ separately and never conflict with upstream merges.
 | `crow/app/NetworkFolder.*` | An open Drive/NAS folder: notices a stalled listing, checks the location, shows remembered rows when slow or unreachable, reloads when it's back |
 | `crow/app/FolderMemory.*` | What each Drive/NAS folder last contained, in `~/.cache/crow-files/listings/` |
 | `crow/app/NetworkTransfer.*` | Network-safe copies: retry on "couldn't get there" errors, removal of leftover temporary folders, the slow-transfer wording |
+| `crow/app/SidebarStatus.*` | The sidebar indicators: Drive/NAS reachability (checked every 30 s) and watched-folder thumbnail progress (crow-thumbd's status) |
+| `crow/app/AppHealth.*` | The window's shared `LocationHealth` |
 | `crow/app/StallWatch.*` | With `CROW_STALL_LOG=FILE`, logs every time the window's thread is late by over 100 ms (the freeze check) |
 | `tests/crow/tst_nofreeze.cpp` | Every path check and folder-model call the window makes, against a frozen crow-slowfs mount: each must answer within 100 ms |
 | `crow/app/ThumbHandoff.*` | The app's side of "hand off, don't decode": Drive/NAS thumbnails come from the cache (checked without touching the file) or from crow-thumbd over D-Bus, never from a decode in the window |

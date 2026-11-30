@@ -56,7 +56,7 @@ QString LocationHealth::rootOf(const LocationDetector &detector, const QString &
         if (m.mountPoint == info.mountPoint)
             mount = &m;
     if (mount && mount->fsType == QLatin1String("fuse.gvfsd-fuse")) {
-        const QString inside = path.mid(info.mountPoint.size() + 1).section(QLatin1Char('/'), 0, 0);
+        const QString inside = info.path.mid(info.mountPoint.size() + 1).section(QLatin1Char('/'), 0, 0);
         return inside.isEmpty() ? QString() : info.mountPoint + QLatin1Char('/') + inside;
     }
     return info.mountPoint;
@@ -146,6 +146,7 @@ void LocationHealth::onTimeout(const QString &root, quint64 id)
     // The thread is still stuck: leave it (and `probing`) be; it reports
     // back if the location ever answers.
     setOffline(*it, QStringLiteral("not responding (no answer within %1 s)").arg(m_options.probeTimeoutMs / 1000.0));
+    Q_EMIT checked(root);
 }
 
 void LocationHealth::onResult(const QString &root, quint64 id, bool ok, const QString &reason)
@@ -154,6 +155,7 @@ void LocationHealth::onResult(const QString &root, quint64 id, bool ok, const QS
     if (it == m_entries.end() || it->probeId != id)
         return;
     it->probing = false;
+    Q_EMIT checked(root);
     if (ok) {
         if (it->offline) {
             it->offline = false;

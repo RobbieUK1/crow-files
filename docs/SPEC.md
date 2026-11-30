@@ -162,6 +162,8 @@ These defaults are starting values to tune. Watched folders can be set per folde
   - Drive's rclone mount uses `--vfs-cache-mode=full`: a copy *to* Drive finishes when written to rclone's local cache, and rclone uploads it afterwards (retrying itself). So "copied" there doesn't yet mean "uploaded". Showing pending uploads would need rclone's remote control enabled: later, with the sidebar indicators.
   - If a copy finally fails while the far end is still down, a temporary folder can be left there (as before).
 - **Sidebar indicators.** Reachability for NAS and Drive entries, and cache progress for watched folders.
+  - *Built (phase 2 step 5, 2026-11-30):* each sidebar entry on Drive/NAS shows a faint "•" once its location has answered a check, "offline" (in the error colour) when it doesn't, and a watched folder shows "42%" while crow-thumbd makes its thumbnails ("…" while scanning). Hovering says more (reason, "13,748 of 13,868 ready"). Locations shown are checked every 30 s on a throwaway thread (the window's shared LocationHealth); progress comes from crow-thumbd's status signal, and the service is never started just for this.
+  - *Found and fixed:* NAS bookmarks are shortcuts (`~/NAS/Plex` -> `/run/user/1000/gvfs/smb-share:…`). Locations were told apart by path text, so everything under `~/NAS` was treated as local and none of the slow-storage handling applied there. `LocationDetector` now follows shortcuts on local disks (never looking inside a network mount, not even at its top folder).
 
 ## Sizing and zoom
 
