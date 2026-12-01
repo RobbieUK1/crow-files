@@ -359,7 +359,10 @@ private Q_SLOTS:
         const QList<std::pair<QByteArray, QString>> bad = {
             { "[[menu.file.items]]\nbuiltin = \"cutt\"\n", QStringLiteral("line 2") },
             { "[[menu.file.items]]\n\nlabel = \"x\"\n", QStringLiteral("exactly one of") },
-            { "[[menu.sidebar.items]]\nseparator = true\n", QStringLiteral("no \"sidebar\" menu") },
+            { "[[menu.side.items]]\nseparator = true\n", QStringLiteral("no \"side\" menu") },
+            { "[[menu.sidebar.items]]\nbuiltin = \"cut\"\n", QStringLiteral("remove-bookmark") },
+            { "[[menu.tab.items]]\nactions = true\n", QStringLiteral("action files only") },
+            { "[[menu.sidebar.items]]\nlabel = \"x\"\ncommand = \"ls\"\nwhen = { section = \"cloud\" }\n", QStringLiteral("section") },
             { "[[menu.file.items]]\ncommand = \"ls\"\n", QStringLiteral("label") },
             { "[[menu.file.items]]\nlabel = \"x\"\ncommand = \"ls\"\nwhen = { selection = \"lots\" }\n", QStringLiteral("selection") },
             { "[[menu.file.items]]\nlabel = \"x\"\ncommand = \"ls\"\nwhen = { location = \"cloud\" }\n", QStringLiteral("location") },
@@ -378,6 +381,57 @@ private Q_SLOTS:
         // Removing the line brings the item straight back.
         write(file, "");
         QTRY_VERIFY(shape(layout.layout(QStringLiteral("file"), one)).contains(QStringLiteral(" cut ")));
+    }
+
+    // Phase 4 step 2: the sidebar and tab menus. The one "selected" item is
+    // the entry's or tab's folder; section limits a sidebar item.
+    void sidebarAndTabMenus()
+    {
+        const MenuContext none;
+        QCOMPARE(shapeFor("", QStringLiteral("sidebar"), none),
+                 QStringLiteral("open-in-new-tab reorder-bookmarks remove-bookmark empty-trash"));
+        QCOMPARE(shapeFor("", QStringLiteral("tab"), none),
+                 QStringLiteral("new-tab | reload copy-location | close-other-tabs close-tabs-to-right close-tab"));
+
+        const QString file = freshPath();
+        write(file, "[[menu.sidebar.items]]\n"
+                    "builtin = \"remove-bookmark\"\n"
+                    "before = \"open-in-new-tab\"\n"
+                    "label = \"Unbookmark\"\n"
+                    "\n"
+                    "[[menu.sidebar.items]]\n"
+                    "label = \"Bookmarked\"\n"
+                    "command = \"echo %f in %d\"\n"
+                    "when = { section = \"bookmarks\" }\n"
+                    "\n"
+                    "[[menu.tab.items]]\n"
+                    "builtin = \"close-tab\"\n"
+                    "after = \"new-tab\"\n"
+                    "\n"
+                    "[[menu.tab.items]]\n"
+                    "builtin = \"copy-location\"\n"
+                    "hidden = true\n");
+        MenuLayout layout(file);
+        QVERIFY2(layout.problem().isEmpty(), qPrintable(layout.problem()));
+        MenuContext bookmark = ctx({ { QStringLiteral("/home/me/Work"), true, QStringLiteral("inode/directory") } },
+                                   QStringLiteral("/home/me/Work"));
+        bookmark.section = QStringLiteral("Bookmarks");
+        QCOMPARE(shape(layout.layout(QStringLiteral("sidebar"), bookmark)),
+                 QStringLiteral("remove-bookmark=Unbookmark open-in-new-tab reorder-bookmarks empty-trash !Bookmarked"));
+        MenuContext place = bookmark;
+        place.section = QStringLiteral("Places");
+        QVERIFY(!shape(layout.layout(QStringLiteral("sidebar"), place)).contains(QStringLiteral("Bookmarked")));
+        // The command gets the entry's folder for %f and %d.
+        QString key;
+        for (const QVariant &v : layout.layout(QStringLiteral("sidebar"), bookmark))
+            if (v.toMap().value(QStringLiteral("label")) == QLatin1String("Bookmarked"))
+                key = v.toMap().value(QStringLiteral("key")).toString();
+        const QList<QStringList> runs = layout.invocations(key, bookmark);
+        QCOMPARE(runs.size(), 1);
+        QCOMPARE(runs.first().mid(1), (QStringList { QStringLiteral("/home/me/Work"), QStringLiteral("in"),
+                                                     QStringLiteral("/home/me/Work") }));
+        QCOMPARE(shape(layout.layout(QStringLiteral("tab"), bookmark)),
+                 QStringLiteral("new-tab close-tab | reload | close-other-tabs close-tabs-to-right"));
     }
 
     void templateParses()

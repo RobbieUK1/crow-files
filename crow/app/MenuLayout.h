@@ -10,8 +10,10 @@
 // and omanta's action files where the file puts them.
 //
 // Menus: "file" (the selection holds files), "folder" (only folders),
-// "empty" (right-click on empty space). Each starts from omanta's own
-// order. In menus.toml a menu is either
+// "empty" (right-click on empty space), "sidebar" (a sidebar entry) and
+// "tab" (a tab in the strip). Each starts from omanta's own order (the tab
+// menu is the fork's own; omanta has none). In the sidebar and tab menus the
+// one "selected" item is the entry's or tab's folder. In menus.toml a menu is either
 //   - layout = "changes" (the default): entries change built-in items where
 //     they are (label, icon, hidden, when), move them (before / after), or
 //     add new entries (at the end, or before / after an item); or
@@ -50,10 +52,11 @@ struct MenuWhen
     QString selection;      // "none", "one", "many", "any", "3", ">=2", "<=5"
     QString kind;           // "file", "folder", "any"
     QStringList programs;   // "requires": programs that must be installed
+    QStringList sections;   // sidebar only: "places", "bookmarks", "devices", "network"
     bool isEmpty() const
     {
         return mime.isEmpty() && extensions.isEmpty() && paths.isEmpty() && locations.isEmpty()
-            && selection.isEmpty() && kind.isEmpty() && programs.isEmpty();
+            && selection.isEmpty() && kind.isEmpty() && programs.isEmpty() && sections.isEmpty();
     }
 };
 
@@ -88,6 +91,7 @@ struct MenuConfig
     QHash<QString, MenuSpec> menus; // by menu name
 
     static const QStringList &menuNames();
+    static const QStringList &sidebarSections(); // as the sidebar names them
     // The built-in ids of a menu, in omanta's order; "|" marks a separator,
     // "actions" omanta's action files.
     static QStringList defaultOrder(const QString &menu);
@@ -108,6 +112,7 @@ struct MenuContext
     };
     QList<Item> items;
     QString folder;
+    QString section; // the sidebar entry's section ("Bookmarks"…)
     static MenuContext fromVariant(const QVariantMap &map);
 };
 

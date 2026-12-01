@@ -653,10 +653,12 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                             id: tabMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton // crow-files: tab menu
                             onClicked: mouse => {
                                 if (mouse.button === Qt.MiddleButton)
                                     root.closeTab(index);
+                                else if (mouse.button === Qt.RightButton)
+                                    tabMenu.openFor(index);
                                 else
                                     stack.currentIndex = index;
                             }
@@ -730,6 +732,7 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                     root.sidebarOverlayOpen = false;
                 }
                 onEmptyTrashRequested: emptyTrashConfirm.open()
+                onCrowCommandRequested: (entry, context) => root.crowRunCommand(entry, context) // crow-files
             }
 
             // crow-files: drag the sidebar's edge to resize it.
@@ -1831,6 +1834,99 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             }
             onObjectAdded: (index, object) => pathBarNewDocumentMenu.insertItem(index, object)
             onObjectRemoved: (index, object) => pathBarNewDocumentMenu.removeItem(object)
+        }
+    }
+
+    // ---- crow-files: the tab menu (right-click a tab) ----------------------
+    // omanta has none. Arranged by menus.toml's [menu.tab] (CrowMenus), like
+    // the context menu; acts on the tab clicked, not necessarily the current
+    // one.
+
+    function closeOtherTabs(keep) {
+        for (let i = tabModel.count - 1; i > keep; --i)
+            tabModel.remove(i);
+        if (keep > 0)
+            tabModel.remove(0, keep);
+        stack.currentIndex = 0;
+    }
+
+    function closeTabsToRight(index) {
+        if (index + 1 < tabModel.count)
+            tabModel.remove(index + 1, tabModel.count - index - 1);
+        stack.currentIndex = Math.min(stack.currentIndex, tabModel.count - 1);
+    }
+
+    Menu {
+        id: tabMenu
+        objectName: "tabMenu"
+
+        property int tabIndex: -1
+        readonly property Item pane: {
+            const slot = tabIndex >= 0 && tabIndex < tabsRepeater.count ? tabsRepeater.itemAt(tabIndex) : null;
+            return slot ? slot.activePane : null;
+        }
+        readonly property string tabPath: pane ? pane.path : ""
+        property var crowState: null
+        property var crowLabels: ({})
+        property var crowContext: ({})
+
+        function openFor(index) {
+            tabIndex = index;
+            popup();
+        }
+
+        onAboutToShow: {
+            crowContext = {
+                folder: tabPath,
+                items: tabPath !== "" ? [{ path: tabPath, isDir: true, contentType: "inode/directory" }] : [],
+                available: {}
+            };
+            const context = crowContext;
+            CrowMenus.arrange(tabMenu, "tab", context, entry => root.crowRunCommand(entry, context));
+        }
+
+        MenuItem {
+            objectName: "crow:new-tab"
+            text: CrowMenus.label(tabMenu, "new-tab", qsTr("New Tab"))
+            onTriggered: root.addTab(tabMenu.tabPath !== "" ? tabMenu.tabPath : Platform.homePath())
+        }
+
+        MenuSeparator { objectName: "crow:|" }
+
+        MenuItem {
+            objectName: "crow:reload"
+            text: CrowMenus.label(tabMenu, "reload", qsTr("Reload"))
+            enabled: tabMenu.pane !== null
+            onTriggered: tabMenu.pane.reload()
+        }
+
+        MenuItem {
+            objectName: "crow:copy-location"
+            text: CrowMenus.label(tabMenu, "copy-location", qsTr("Copy Location"))
+            enabled: tabMenu.tabPath !== ""
+            onTriggered: Clipboard.copyText(tabMenu.tabPath)
+        }
+
+        MenuSeparator { objectName: "crow:|" }
+
+        MenuItem {
+            objectName: "crow:close-other-tabs"
+            text: CrowMenus.label(tabMenu, "close-other-tabs", qsTr("Close Other Tabs"))
+            enabled: tabModel.count > 1
+            onTriggered: root.closeOtherTabs(tabMenu.tabIndex)
+        }
+
+        MenuItem {
+            objectName: "crow:close-tabs-to-right"
+            text: CrowMenus.label(tabMenu, "close-tabs-to-right", qsTr("Close Tabs to the Right"))
+            enabled: tabMenu.tabIndex >= 0 && tabMenu.tabIndex < tabModel.count - 1
+            onTriggered: root.closeTabsToRight(tabMenu.tabIndex)
+        }
+
+        MenuItem {
+            objectName: "crow:close-tab"
+            text: CrowMenus.label(tabMenu, "close-tab", qsTr("Close Tab"))
+            onTriggered: root.closeTab(tabMenu.tabIndex)
         }
     }
 

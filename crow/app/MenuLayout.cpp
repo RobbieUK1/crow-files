@@ -99,7 +99,9 @@ MenuWhen parseWhen(const toml::node *node)
     const toml::table *t = node->as_table();
     if (!t)
         fail(node, QStringLiteral("\"when\" should look like when = { mime = [\"image/*\"], selection = \"one\" }"));
-    rejectUnknownKeys(*t, { "mime", "extension", "extensions", "path", "paths", "location", "selection", "kind", "requires" },
+    rejectUnknownKeys(*t,
+                      { "mime", "extension", "extensions", "path", "paths", "location", "selection", "kind", "requires",
+                        "section" },
                       QStringLiteral(" in \"when\""));
     MenuWhen w;
     w.mime = getList(*t, "mime");
@@ -118,6 +120,12 @@ MenuWhen parseWhen(const toml::node *node)
         && w.kind != QLatin1String("any"))
         fail(t->get("kind"), QStringLiteral("kind should be \"file\", \"folder\" or \"any\""));
     w.programs = getList(*t, "requires");
+    // crow-files: the sidebar's sections (spec: "Context menus", phase 4 step 2).
+    w.sections = getList(*t, "section");
+    for (const QString &s : std::as_const(w.sections))
+        if (!MenuConfig::sidebarSections().contains(s, Qt::CaseInsensitive))
+            fail(t->get("section"), QStringLiteral("section should be one of: %1")
+                                        .arg(MenuConfig::sidebarSections().join(QStringLiteral(", ")).toLower()));
     return w;
 }
 
@@ -136,6 +144,9 @@ MenuEntry parseEntry(const QString &menu, const toml::node &node, int depth)
             ++kinds;
     if (kinds != 1)
         fail(&node, QStringLiteral("each entry needs exactly one of: builtin, separator, submenu, command, action, actions"));
+
+    if ((t->contains("action") || t->contains("actions")) && !MenuConfig::defaultOrder(menu).contains(QStringLiteral("actions")))
+        fail(&node, QStringLiteral("omanta's action files only go in the file, folder and empty menus"));
 
     if (t->contains("builtin")) {
         rejectUnknownKeys(*t, { "builtin", "label", "icon", "hidden", "when", "before", "after" }, QString());
@@ -325,14 +336,31 @@ QString resolveProgram(const QString &name)
 
 const QStringList &MenuConfig::menuNames()
 {
-    static const QStringList names = { QStringLiteral("file"), QStringLiteral("folder"), QStringLiteral("empty") };
+    static const QStringList names = { QStringLiteral("file"),  QStringLiteral("folder"), QStringLiteral("empty"),
+                                       QStringLiteral("sidebar"), QStringLiteral("tab") };
     return names;
+}
+
+const QStringList &MenuConfig::sidebarSections()
+{
+    static const QStringList sections = { QStringLiteral("Places"), QStringLiteral("Bookmarks"),
+                                          QStringLiteral("Devices"), QStringLiteral("Network") };
+    return sections;
 }
 
 QStringList MenuConfig::defaultOrder(const QString &menu)
 {
     if (!menuNames().contains(menu))
         return {};
+    // omanta's sidebar row menu (qml/Sidebar.qml, rowMenu).
+    if (menu == QLatin1String("sidebar"))
+        return { QStringLiteral("open-in-new-tab"), QStringLiteral("reorder-bookmarks"),
+                 QStringLiteral("remove-bookmark"), QStringLiteral("empty-trash") };
+    // The tab strip's menu (omanta has none; qml/Main.qml, tabMenu).
+    if (menu == QLatin1String("tab"))
+        return { QStringLiteral("new-tab"),         QStringLiteral("|"),
+                 QStringLiteral("reload"),          QStringLiteral("copy-location"),       QStringLiteral("|"),
+                 QStringLiteral("close-other-tabs"), QStringLiteral("close-tabs-to-right"), QStringLiteral("close-tab") };
     // omanta's context menu, top to bottom (qml/Main.qml, contextMenu).
     return { QStringLiteral("open"),          QStringLiteral("open-with"),      QStringLiteral("preview"),
              QStringLiteral("|"),             QStringLiteral("open-in-terminal"), QStringLiteral("open-in-new-tab"),
@@ -362,7 +390,7 @@ bool MenuConfig::parse(const QByteArray &text, MenuConfig *out, QString *error)
         if (const toml::node *node = root.get("menu")) {
             const toml::table *menus = node->as_table();
             if (!menus)
-                fail(node, QStringLiteral("menus are written as [menu.file], [menu.folder], [menu.empty]"));
+                fail(node, QStringLiteral("menus are written as [menu.file], [menu.folder], [menu.empty], [menu.sidebar], [menu.tab]"));
             for (const auto &[key, mnode] : *menus) {
                 const QString name = str(key.str());
                 if (!menuNames().contains(name))
@@ -407,13 +435,20 @@ QByteArray MenuConfig::templateText()
         "# mistake keeps the last good menus and the window says which line.\n"
         "#\n"
         "# Menus: [menu.file] (files selected), [menu.folder] (only folders\n"
-        "# selected), [menu.empty] (right-click on empty space).\n"
+        "# selected), [menu.empty] (right-click on empty space), [menu.sidebar]\n"
+        "# (right-click a sidebar entry) and [menu.tab] (right-click a tab).\n"
         "#\n"
         "# Built-in items: open, open-with, preview, open-in-terminal,\n"
         "# open-in-new-tab, bookmark, star, cut, copy, copy-path, paste, move-to,\n"
         "# copy-to, create-link, new-folder, new-document, rename, compress,\n"
         "# extract-here, extract-to, forget-connection, restore, empty-trash,\n"
         "# trash, delete, properties, show-hidden, reload.\n"
+        "# Sidebar: open-in-new-tab, reorder-bookmarks, remove-bookmark, empty-trash.\n"
+        "# Tab: new-tab, reload, copy-location, close-other-tabs,\n"
+        "# close-tabs-to-right, close-tab.\n"
+        "# In the sidebar and tab menus, %f and %d are the entry's or tab's folder,\n"
+        "# and when = { section = \"bookmarks\" } (places/bookmarks/devices/network)\n"
+        "# limits an item to one part of the sidebar.\n"
         "#\n"
         "# Examples (remove the # to use one):\n"
         "#\n"
@@ -443,6 +478,7 @@ MenuContext MenuContext::fromVariant(const QVariantMap &map)
 {
     MenuContext c;
     c.folder = map.value(QStringLiteral("folder")).toString();
+    c.section = map.value(QStringLiteral("section")).toString();
     for (const QVariant &v : map.value(QStringLiteral("items")).toList()) {
         const QVariantMap m = v.toMap();
         Item item;
@@ -563,6 +599,8 @@ QString MenuLayout::menuFor(const QVariantMap &context) const
 QList<MenuContext::Item> MenuLayout::matching(const MenuWhen &when, const MenuContext &context, bool *shown)
 {
     *shown = false;
+    if (!when.sections.isEmpty() && !when.sections.contains(context.section, Qt::CaseInsensitive))
+        return {};
     for (const QString &program : when.programs) {
         auto it = m_installed.find(program);
         if (it == m_installed.end())

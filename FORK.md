@@ -18,6 +18,7 @@ separately and never conflict with upstream merges.
 | File | Why |
 | --- | --- |
 | `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off |
+| `qml/Main.qml` (tab menu) | Phase 4 step 2: a right-click menu on tabs (omanta has none): `tabMenu` with New Tab, Reload, Copy Location, Close Other Tabs, Close Tabs to the Right, Close Tab, arranged by `CrowMenus`; the tab's MouseArea also takes the right button; `closeOtherTabs`, `closeTabsToRight`; the sidebar's `crowCommandRequested` goes to `crowRunCommand` |
 | `qml/Main.qml` (context menu) | Phase 4: every built-in context-menu item has `objectName: "crow:<id>"` and its text goes through `CrowMenus.label`; omanta's separators are marked `crow:|`; New Document joins the menu once (instead of being inserted/removed) and `CrowMenus.arrange` sets it aside when there are no templates; `onAboutToShow` ends with one `CrowMenus.arrange` call; `crowRunCommand`, a confirm dialog and a reload after `refresh = true` commands |
 | `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits. Phase 3: `ApplicationWindow` instead of `Window` (passes the zoomed font to controls and dialogs); Ctrl +/−/0 zoom everything; the View options −/+ say "Smaller/Larger icons"; a `CrowOverlay`; the sidebar's width comes from `Sizes.sidebarWidth`, with a `SidebarResizer` on its edge, and the header's name hides when it doesn't fit; sizes converted to size tokens |
 | `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
@@ -40,7 +41,7 @@ separately and never conflict with upstream merges.
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
 | `src/FileOperationWorker.cpp` | File copies go through `crow::withRetry` (Drive/NAS: retried after a dropped connection); `copyStaged` reports temporary folders it couldn't remove, which are removed afterwards |
 | `src/FileOperations.{h,cpp}` | A `crow::TransferPace` words slow or stalled Drive/NAS copies on the progress line |
-| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button; sizes converted to size tokens |
+| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button; sizes converted to size tokens. Phase 4 step 2: the row menu's items have `crow:<id>` names and `CrowMenus.label` texts, the menu is arranged by `CrowMenus` on open (objectName `sidebarRowMenu`), and a `crowCommandRequested` signal hands the owner's commands to the window |
 | `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too. Also a `setCrowHook` hook in `ThumbnailProvider`, which hands Drive/NAS requests to `crow/app/ThumbHandoff` |
 
 ## Files added by the fork

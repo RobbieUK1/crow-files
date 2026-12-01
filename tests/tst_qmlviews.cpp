@@ -106,6 +106,7 @@ private Q_SLOTS:
     void moveAndCopyToPickedFolder();
     void copyPathPutsSelectionOnClipboard();
     void crowMenusRearrangeTheContextMenu(); // crow-files
+    void crowMenusArrangeTheSidebarAndTabMenus(); // crow-files
     void thumbnailsFollowInPlaceEdits();
     void dragPreviewSurvivesItsOwner();
     void dragCardKeepsEveryCharacter();
@@ -1623,6 +1624,130 @@ void TestQmlViews::crowMenusRearrangeTheContextMenu()
     QVERIFY(!restored.contains(QStringLiteral("Send")));
     QVERIFY(!restored.contains(QStringLiteral("Record names")));
     closeMenu();
+}
+
+// crow-files: the sidebar and tab menus follow menus.toml too (phase 4 step
+// 2): an item moved and renamed, one hidden, and a command that gets the
+// entry's or tab's folder.
+void TestQmlViews::crowMenusArrangeTheSidebarAndTabMenus()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
+    const QString menusFile = qEnvironmentVariable("CROW_MENUS_FILE");
+    QVERIFY(!menusFile.isEmpty());
+    auto cleanup = qScopeGuard([&] { QFile::remove(menusFile); });
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+    const QString work = QFileInfo(tree.writeFile("work/a.txt")).absolutePath();
+    const QString sub = QFileInfo(tree.writeFile("work/sub/b.txt")).absolutePath();
+    const QString out = config.filePath("ran.txt");
+    const QByteArray record = "sh -c 'printf \"%s\\n\" \"$@\" > " + out.toUtf8() + "' sh %f";
+    {
+        QFile f(menusFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[[menu.tab.items]]\nbuiltin = \"copy-location\"\nhidden = true\n\n"
+                "[[menu.tab.items]]\nbuiltin = \"close-tab\"\nafter = \"new-tab\"\n\n"
+                "[[menu.tab.items]]\nlabel = \"Record tab\"\ncommand = '''" + record + "'''\n\n"
+                "[[menu.sidebar.items]]\nbuiltin = \"remove-bookmark\"\nbefore = \"open-in-new-tab\"\nlabel = \"Unbookmark\"\n\n"
+                "[[menu.sidebar.items]]\nlabel = \"Record entry\"\ncommand = '''" + record + "'''\n"
+                "when = { section = \"bookmarks\" }\n");
+    }
+    QTest::qWait(400); // an earlier test's menus may still be loaded: the file watcher's pause
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    auto *menus = platform.property("crowMenus").value<QObject *>();
+    QVERIFY(menus);
+    QTRY_VERIFY2(menus->property("problem").toString().isEmpty(), qPrintable(menus->property("problem").toString()));
+    application.openWindow(work);
+    QObject *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = child;
+            break;
+        }
+    }
+    QVERIFY(window);
+    QObject *tabMenu = nullptr;
+    QObject *rowMenu = nullptr;
+    for (QObject *child : window->findChildren<QObject *>()) {
+        if (child->objectName() == QLatin1String("tabMenu"))
+            tabMenu = child;
+        else if (child->objectName() == QLatin1String("sidebarRowMenu"))
+            rowMenu = child;
+    }
+    QVERIFY(tabMenu);
+    QVERIFY(rowMenu);
+
+    const auto shown = [](QObject *menu) {
+        QStringList texts;
+        QList<QQuickItem *> items;
+        const int count = menu->property("count").toInt();
+        for (int i = 0; i < count; ++i) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+            if (!item || !item->isVisible() || item->height() == 0)
+                continue;
+            const QVariant text = item->property("text");
+            texts << (text.isValid() ? text.toString() : QStringLiteral("|"));
+            items << item;
+        }
+        return std::make_pair(texts, items);
+    };
+    const auto readOut = [&] {
+        QFile f(out);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+
+    // The tab menu, on the second tab.
+    QVERIFY(QMetaObject::invokeMethod(window, "addTab", Q_ARG(QVariant, sub), Q_ARG(QVariant, QString())));
+    QTRY_COMPARE(window->property("tabCount").toInt(), 2);
+    QVERIFY(QMetaObject::invokeMethod(tabMenu, "openFor", Q_ARG(QVariant, 1)));
+    QTRY_VERIFY(tabMenu->property("opened").toBool());
+    auto [texts, items] = shown(tabMenu);
+    QCOMPARE(texts, (QStringList { QStringLiteral("New Tab"), QStringLiteral("Close Tab"), QStringLiteral("|"),
+                                   QStringLiteral("Reload"), QStringLiteral("|"), QStringLiteral("Close Other Tabs"),
+                                   QStringLiteral("Close Tabs to the Right"), QStringLiteral("Record tab") }));
+    QVERIFY(QMetaObject::invokeMethod(items.last(), "click"));
+    QTRY_COMPARE(readOut(), sub + QLatin1Char('\n'));
+    QTRY_VERIFY(!tabMenu->property("visible").toBool());
+    // Close Other Tabs, from the second tab: the first goes.
+    QVERIFY(QMetaObject::invokeMethod(tabMenu, "openFor", Q_ARG(QVariant, 1)));
+    QTRY_VERIFY(tabMenu->property("opened").toBool());
+    std::tie(texts, items) = shown(tabMenu);
+    QVERIFY(QMetaObject::invokeMethod(items.at(texts.indexOf(QStringLiteral("Close Other Tabs"))), "click"));
+    QTRY_COMPARE(window->property("tabCount").toInt(), 1);
+    QTRY_COMPARE(window->property("currentPath").toString(), sub);
+
+    // The sidebar menu, on a bookmark, then on a place.
+    QFile::remove(out);
+    rowMenu->setProperty("rowLocation", work);
+    rowMenu->setProperty("rowSection", QStringLiteral("Bookmarks"));
+    QVERIFY(QMetaObject::invokeMethod(rowMenu, "popup"));
+    QTRY_VERIFY(rowMenu->property("opened").toBool());
+    std::tie(texts, items) = shown(rowMenu);
+    QCOMPARE(texts, (QStringList { QStringLiteral("Unbookmark"), QStringLiteral("Open in New Tab"),
+                                   QStringLiteral("Reorder Bookmarks"), QStringLiteral("Record entry") }));
+    QVERIFY(QMetaObject::invokeMethod(items.last(), "click"));
+    QTRY_COMPARE(readOut(), work + QLatin1Char('\n'));
+    QTRY_VERIFY(!rowMenu->property("visible").toBool());
+    rowMenu->setProperty("rowSection", QStringLiteral("Places"));
+    QVERIFY(QMetaObject::invokeMethod(rowMenu, "popup"));
+    QTRY_VERIFY(rowMenu->property("opened").toBool());
+    QCOMPARE(shown(rowMenu).first, QStringList { QStringLiteral("Open in New Tab") });
+    QVERIFY(QMetaObject::invokeMethod(rowMenu, "close"));
+    QTRY_VERIFY(!rowMenu->property("visible").toBool());
 }
 
 void TestQmlViews::thumbnailsFollowInPlaceEdits()

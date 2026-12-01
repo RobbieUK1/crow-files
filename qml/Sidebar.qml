@@ -27,6 +27,8 @@ Rectangle {
     signal openInNewTabRequested(string location)
     // The window owns the confirm dialog; emptying is never one click.
     signal emptyTrashRequested()
+    // crow-files: one of the owner's menus.toml commands chosen in the row menu
+    signal crowCommandRequested(var entry, var context)
     // The operations popover closed; the window hands the keyboard back —
     // the same contract every dialog honours (see the Phase 3 findings).
     signal opsPopoverClosed()
@@ -739,34 +741,55 @@ Rectangle {
     }
 
     // One menu for every row; the click stamps which row it is about.
+    // crow-files: arranged by menus.toml's [menu.sidebar] (CrowMenus); the
+    // owner's own commands go to Main through crowCommandRequested.
     Menu {
         id: rowMenu
+        objectName: "sidebarRowMenu"
 
         property string rowLocation: ""
         property string rowSection: ""
+        property var crowState: null
+        property var crowLabels: ({})
+        property var crowContext: ({})
+
+        onAboutToShow: {
+            crowContext = {
+                folder: rowLocation,
+                section: rowSection,
+                items: rowLocation !== "" ? [{ path: rowLocation, isDir: true, contentType: "inode/directory" }] : [],
+                available: {}
+            };
+            const context = crowContext;
+            CrowMenus.arrange(rowMenu, "sidebar", context, entry => root.crowCommandRequested(entry, context));
+        }
 
         MenuItem {
-            text: qsTr("Open in New Tab")
+            objectName: "crow:open-in-new-tab"
+            text: CrowMenus.label(rowMenu, "open-in-new-tab", qsTr("Open in New Tab"))
             enabled: rowMenu.rowLocation !== "" && rowMenu.rowLocation !== "network:///"
             onTriggered: root.openInNewTabRequested(rowMenu.rowLocation)
         }
 
         MenuItem {
-            text: qsTr("Reorder Bookmarks")
+            objectName: "crow:reorder-bookmarks"
+            text: CrowMenus.label(rowMenu, "reorder-bookmarks", qsTr("Reorder Bookmarks"))
             visible: rowMenu.rowSection === "Bookmarks"
             height: visible ? implicitHeight : 0
             onTriggered: root.reorderMode = true
         }
 
         MenuItem {
-            text: qsTr("Remove Bookmark")
+            objectName: "crow:remove-bookmark"
+            text: CrowMenus.label(rowMenu, "remove-bookmark", qsTr("Remove Bookmark"))
             visible: rowMenu.rowSection === "Bookmarks"
             height: visible ? implicitHeight : 0
             onTriggered: places.removeBookmark(rowMenu.rowLocation)
         }
 
         MenuItem {
-            text: qsTr("Empty Trash…")
+            objectName: "crow:empty-trash"
+            text: CrowMenus.label(rowMenu, "empty-trash", qsTr("Empty Trash…"))
             visible: rowMenu.rowLocation === "trash:///"
             height: visible ? implicitHeight : 0
             onTriggered: root.emptyTrashRequested()
