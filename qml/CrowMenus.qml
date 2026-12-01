@@ -46,57 +46,53 @@ QtObject {
     }
 
     // menu: the Menu (with `property var crowState`, `property var crowLabels`)
-    // menuName: "file" / "folder" / "empty"
+    // menuName: "file" / "folder" / "empty" / "sidebar" / "tab"
     // context: { folder, items: [{path, isDir, contentType}], available: {id: bool} }
     // runCommand(entry): called when one of the owner's commands is chosen
     // Returns the layout used (for tests).
+    //
+    // Items that stay in the menu are reordered in place (moveItem), never
+    // taken out and put back: an item taken out and re-added in the same
+    // frame keeps drawing, but on the GPU renderer anything that changes
+    // afterwards (the hover highlight, its text) draws blank.
     function arrange(menu, menuName, context, runCommand) {
         if (!engine)
             return [];
-        let st = menu.crowState;
-        if (!st)
-            st = { parked: [], extras: [], subs: [] };
+        const old = menu.crowState || { parked: [], extras: [], subs: [] };
 
-        // 1. Everything back into one pool, in the menu's current order.
+        // 1. Everything we know of, in the menu's current order — nothing
+        // moved yet. Items in our old submenus are taken out (their
+        // submenus are about to go).
         let pool = [];
-        // Our submenus first, innermost first: their items back to the
-        // pool, then each is removed from its parent (Qt disposes of the
-        // item it made to hold it).
-        for (let i = st.subs.length - 1; i >= 0; --i) {
-            const sub = st.subs[i];
+        for (let i = 0; i < menu.count; ++i)
+            pool.push(menu.itemAt(i));
+        for (let i = old.subs.length - 1; i >= 0; --i) {
+            const sub = old.subs[i];
             if (!sub.menu)
                 continue;
             while (sub.menu.count > 0)
                 pool.push(sub.menu.takeItem(0));
-            if (sub.parent)
-                sub.parent.removeMenu(sub.menu);
         }
-        while (menu.count > 0)
-            pool.push(menu.takeItem(0));
-        pool = pool.concat(st.parked);
-        const extras = st.extras;
-        pool = pool.filter(item => item && !extras.includes(item));
-        // Newest first: a submenu's holder item goes before the submenu,
-        // which may take it along anyway.
-        for (let i = extras.length - 1; i >= 0; --i) {
-            const x = extras[i];
-            if (x && typeof x.destroy === "function")
-                x.destroy();
-        }
-        st = { parked: [], extras: [], subs: [] };
+        pool = pool.concat(old.parked);
+        // (A holder item Qt made for one of our old submenus isn't ours to
+        // keep: it goes with its submenu below.)
+        pool = pool.filter(item => item && !old.extras.includes(item)
+                                   && !(item.subMenu && old.extras.includes(item.subMenu)));
 
+        const st = { parked: [], extras: [], subs: [] };
         const builtins = {};
         const actions = [];
         const unknown = [];
+        const omantaSeparators = [];
         for (const item of pool) {
             const id = crowId(item);
             if (id === "|")
-                st.parked.push(item); // omanta's own separators: ours replace them
+                omantaSeparators.push(item); // ours replace them
             else if (id !== "")
                 builtins[id] = item;
             else if (actionId(item) !== "")
                 actions.push(item);
-            else
+            else if (!unknown.includes(item))
                 unknown.push(item); // something omanta added that we don't know: keep it
         }
 
@@ -105,7 +101,10 @@ QtObject {
         const used = new Set();
         const labels = {};
 
-        const fill = (target, list) => {
+        // 2. What each menu should hold, in order (nothing moved yet).
+        const plan = []; // [{ target, list }]
+        const fill = (list) => {
+            const out = [];
             for (const e of list) {
                 if (e.type === "builtin") {
                     const item = builtins[e.id];
@@ -115,23 +114,23 @@ QtObject {
                         labels[e.id] = e.label;
                     if (item.icon)
                         item.icon.name = e.icon !== undefined ? e.icon : "";
-                    target.addItem(item);
+                    out.push(item);
                     used.add(item);
                 } else if (e.type === "separator") {
                     const s = separatorComponent.createObject(null);
                     st.extras.push(s);
-                    target.addItem(s);
+                    out.push(s);
                 } else if (e.type === "actions") {
                     for (const item of actions) {
                         if (!used.has(item)) {
-                            target.addItem(item);
+                            out.push(item);
                             used.add(item);
                         }
                     }
                 } else if (e.type === "action") {
                     const item = actions.find(a => actionId(a) === e.id && !used.has(a));
                     if (item) {
-                        target.addItem(item);
+                        out.push(item);
                         used.add(item);
                     }
                 } else if (e.type === "command") {
@@ -142,26 +141,88 @@ QtObject {
                     const entry = e;
                     mi.triggered.connect(() => runCommand(entry));
                     st.extras.push(mi);
-                    target.addItem(mi);
+                    out.push(mi);
                 } else if (e.type === "submenu") {
+                    const children = fill(e.children);
+                    if (children.length === 0)
+                        continue;
                     const sm = menuComponent.createObject(null, { title: e.label });
                     sm.objectName = "crowSubmenu:" + e.label;
                     sm.font = menu.font;
                     st.extras.push(sm);
-                    const record = { menu: sm, parent: null };
-                    st.subs.push(record);
-                    fill(sm, e.children);
-                    if (sm.count > 0) {
-                        target.addMenu(sm);
-                        record.parent = target;
-                    }
+                    st.subs.push({ menu: sm, parent: null });
+                    plan.push({ target: sm, list: children });
+                    out.push({ submenu: sm });
                 }
             }
+            return out;
         };
-        fill(menu, entries);
+        const top = fill(entries).concat(unknown);
+        const wanted = new Set(top);
 
-        for (const item of unknown)
-            menu.addItem(item);
+        // 3. Out of the menu: our old submenus (innermost first; Qt
+        // disposes of the item it made to hold each), then whatever else
+        // isn't wanted at the top level.
+        for (let i = old.subs.length - 1; i >= 0; --i) {
+            const sub = old.subs[i];
+            if (sub.menu && sub.parent)
+                sub.parent.removeMenu(sub.menu);
+        }
+        const discard = [];
+        for (let i = menu.count - 1; i >= 0; --i) {
+            const item = menu.itemAt(i);
+            if (wanted.has(item))
+                continue;
+            menu.takeItem(i);
+            if (old.extras.includes(item))
+                discard.push(item);
+        }
+
+        // 4. The new submenus' contents, then the top level in place.
+        for (const p of plan) {
+            for (const item of p.list) {
+                if (item.submenu) {
+                    p.target.addMenu(item.submenu);
+                    st.subs.find(r => r.menu === item.submenu).parent = p.target;
+                } else {
+                    p.target.addItem(item);
+                }
+            }
+        }
+        for (let k = 0; k < top.length; ++k) {
+            const item = top[k];
+            if (item.submenu) {
+                menu.insertMenu(k, item.submenu);
+                st.subs.find(r => r.menu === item.submenu).parent = menu;
+                continue;
+            }
+            let j = -1;
+            for (let i = k; i < menu.count; ++i) {
+                if (menu.itemAt(i) === item) {
+                    j = i;
+                    break;
+                }
+            }
+            if (j === k)
+                continue;
+            if (j > k)
+                menu.moveItem(j, k);
+            else
+                menu.insertItem(k, item);
+        }
+
+        // 5. Old extras go; unused built-ins and actions are set aside.
+        for (let i = discard.length - 1; i >= 0; --i) {
+            const x = discard[i];
+            if (x && typeof x.destroy === "function")
+                x.destroy();
+        }
+        for (let i = old.extras.length - 1; i >= 0; --i) {
+            const x = old.extras[i];
+            if (x && !discard.includes(x) && typeof x.destroy === "function")
+                x.destroy();
+        }
+        st.parked = omantaSeparators.slice();
         for (const id in builtins) {
             if (!used.has(builtins[id]))
                 st.parked.push(builtins[id]);
@@ -171,7 +232,7 @@ QtObject {
                 st.parked.push(item);
         }
 
-        // 2. Separators around items that turn out not to show (an item
+        // 6. Separators around items that turn out not to show (an item
         // omanta hides by itself, like Extract Here on a non-archive).
         tidy(menu, st);
 

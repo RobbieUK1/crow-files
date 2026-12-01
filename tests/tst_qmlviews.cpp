@@ -1606,9 +1606,16 @@ void TestQmlViews::crowMenusRearrangeTheContextMenu()
     }());
     QTRY_VERIFY(!menu->property("visible").toBool());
 
-    // Only the .jpg selected: the filtered command isn't offered.
+    // Reopening reorders in place: an item that stays in the menu is never
+    // taken out and put back (on the GPU renderer that blanks its text the
+    // moment the hover highlight touches it).
+    QSignalSpy reparented(items.at(0), &QQuickItem::parentChanged);
     QVERIFY(QMetaObject::invokeMethod(tab, "selectOnly", Q_ARG(QVariant, QStringLiteral("c.jpg"))));
     openMenu();
+    QCOMPARE(entries().first.at(0), QStringLiteral("Open"));
+    QCOMPARE(reparented.count(), 0);
+
+    // Only the .jpg selected: the filtered command isn't offered.
     QVERIFY(!entries().first.contains(QStringLiteral("Record names")));
     closeMenu();
 
