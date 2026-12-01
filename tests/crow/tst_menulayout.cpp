@@ -434,6 +434,172 @@ private Q_SLOTS:
                  QStringLiteral("new-tab close-tab | reload | close-other-tabs close-tabs-to-right"));
     }
 
+    // Phase 4 step 3: the editor's side. Every item listed, saved as a full
+    // layout that reads back the same, reset per item, and the preview.
+    static QVariantMap entryOf(const QVariantList &list, const QString &type, const QString &idOrLabel)
+    {
+        for (const QVariant &v : list) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("type")) == type
+                && (m.value(QStringLiteral("id")) == idOrLabel || m.value(QStringLiteral("label")) == idOrLabel))
+                return m;
+        }
+        return {};
+    }
+    static QString ids(const QVariantList &list)
+    {
+        QStringList out;
+        for (const QVariant &v : list) {
+            const QVariantMap m = v.toMap();
+            const QString type = m.value(QStringLiteral("type")).toString();
+            QString s = type == QLatin1String("separator") ? QStringLiteral("|")
+                      : type == QLatin1String("actions")   ? QStringLiteral("@")
+                      : type == QLatin1String("builtin") || type == QLatin1String("action") ? m.value(QStringLiteral("id")).toString()
+                                                                                            : m.value(QStringLiteral("label")).toString();
+            if (m.value(QStringLiteral("hidden")).toBool())
+                s += QLatin1Char('-');
+            if (type == QLatin1String("submenu"))
+                s += QLatin1Char('[') + ids(m.value(QStringLiteral("children")).toList()) + QLatin1Char(']');
+            out << s;
+        }
+        return out.join(QLatin1Char(' '));
+    }
+
+    void editorListsEveryItem()
+    {
+        const QVariantList actions { QVariantMap { { QStringLiteral("id"), QStringLiteral("transcode") },
+                                                   { QStringLiteral("name"), QStringLiteral("Transcode") } } };
+        const QString file = freshPath();
+        write(file, "[[menu.file.items]]\nbuiltin = \"copy-path\"\nhidden = true\n\n"
+                    "[[menu.file.items]]\nsubmenu = \"Send\"\nitems = [ { builtin = \"move-to\" } ]\n");
+        MenuLayout layout(file);
+        const QVariantList list = layout.editable(QStringLiteral("file"), actions);
+        const QString all = ids(list);
+        QVERIFY2(all.contains(QStringLiteral("copy copy-path- paste Send[move-to] copy-to")), qPrintable(all));
+        QVERIFY2(all.endsWith(QStringLiteral("| transcode @")), qPrintable(all));
+        QCOMPARE(entryOf(list, QStringLiteral("builtin"), QStringLiteral("cut")).value(QStringLiteral("defaultLabel")).toString(),
+                 QStringLiteral("Cut"));
+        QCOMPARE(entryOf(list, QStringLiteral("action"), QStringLiteral("transcode")).value(QStringLiteral("defaultLabel")).toString(),
+                 QStringLiteral("Transcode"));
+        // Every built-in is there exactly once.
+        for (const QString &id : MenuConfig::defaultOrder(QStringLiteral("file")))
+            if (id != QLatin1String("|") && id != QLatin1String("actions"))
+                QVERIFY2(all.count(QRegularExpression(QStringLiteral("(^|[ \\[])%1-?($|[ \\]])").arg(QRegularExpression::escape(id)))) == 1,
+                         qPrintable(id));
+        QCOMPARE(ids(layout.defaults(QStringLiteral("tab"), {})),
+                 QStringLiteral("new-tab | reload copy-location | close-other-tabs close-tabs-to-right close-tab"));
+    }
+
+    void editorSavesAndReadsBack()
+    {
+        const QString file = freshPath();
+        write(file, "# my notes\n[[menu.folder.items]]\nbuiltin = \"cut\"\nhidden = true\n");
+        MenuLayout layout(file);
+        QVariantList list = layout.editable(QStringLiteral("file"), {});
+        // Hide one, rename and move another to the top, add a command with
+        // conditions and awkward quoting, and a submenu three deep.
+        QVariantList edited;
+        QVariantMap paste;
+        for (const QVariant &v : list) {
+            QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("id")) == QLatin1String("copy-path"))
+                m.insert(QStringLiteral("hidden"), true);
+            if (m.value(QStringLiteral("id")) == QLatin1String("paste")) {
+                m.insert(QStringLiteral("label"), QStringLiteral("Paste \"here\""));
+                paste = m;
+                continue;
+            }
+            edited << m;
+        }
+        edited.prepend(paste);
+        const QVariantMap command {
+            { QStringLiteral("type"), QStringLiteral("command") }, { QStringLiteral("label"), QStringLiteral("Shrink") },
+            { QStringLiteral("command"), QStringLiteral("sh -c 'echo \"$@\" \\\\ done' sh %f") },
+            { QStringLiteral("terminal"), true },
+            { QStringLiteral("when"), QVariantMap { { QStringLiteral("extension"), QStringLiteral("jpg, png") },
+                                                    { QStringLiteral("selection"), QStringLiteral(">=1") },
+                                                    { QStringLiteral("location"), QStringList { QStringLiteral("local") } } } },
+        };
+        const QVariantMap deep { { QStringLiteral("type"), QStringLiteral("submenu") }, { QStringLiteral("label"), QStringLiteral("A") },
+            { QStringLiteral("children"), QVariantList { QVariantMap { { QStringLiteral("type"), QStringLiteral("submenu") },
+                { QStringLiteral("label"), QStringLiteral("B") },
+                { QStringLiteral("children"), QVariantList { QVariantMap { { QStringLiteral("type"), QStringLiteral("submenu") },
+                    { QStringLiteral("label"), QStringLiteral("C") },
+                    { QStringLiteral("children"), QVariantList { command } } } } } } } } };
+        edited << deep;
+        QCOMPARE(layout.save(QStringLiteral("file"), edited), QString());
+        QVERIFY(QFile::exists(file + QStringLiteral(".bak")));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray text = f.readAll();
+        QVERIFY2(text.contains("layout = \"full\""), text.constData());
+        QVERIFY2(text.contains("[[menu.file.items.items.items]]"), text.constData());
+        QVERIFY2(text.contains("[menu.folder]") && text.contains("builtin = \"cut\""), text.constData()); // other menus kept
+        QVERIFY(layout.problem().isEmpty());
+
+        // Reads back as it was saved.
+        const QVariantList again = layout.editable(QStringLiteral("file"), {});
+        QCOMPARE(ids(again), ids(edited));
+        QCOMPARE(entryOf(again, QStringLiteral("builtin"), QStringLiteral("paste")).value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Paste \"here\""));
+        const QVariantMap shrink = entryOf(entryOf(entryOf(entryOf(again, QStringLiteral("submenu"), QStringLiteral("A"))
+            .value(QStringLiteral("children")).toList(), QStringLiteral("submenu"), QStringLiteral("B"))
+            .value(QStringLiteral("children")).toList(), QStringLiteral("submenu"), QStringLiteral("C"))
+            .value(QStringLiteral("children")).toList(), QStringLiteral("command"), QStringLiteral("Shrink"));
+        QCOMPARE(shrink.value(QStringLiteral("command")).toString(), command.value(QStringLiteral("command")).toString());
+        QCOMPARE(shrink.value(QStringLiteral("when")).toMap().value(QStringLiteral("extension")).toStringList(),
+                 (QStringList { QStringLiteral("jpg"), QStringLiteral("png") }));
+        // And the menu itself follows.
+        const QString shown = shapeFor(text, QStringLiteral("file"), ctx({ { QStringLiteral("/a.txt"), false, QStringLiteral("text/plain") } }));
+        QVERIFY2(shown.startsWith(QStringLiteral("paste=Paste \"here\" open ")), qPrintable(shown));
+        QVERIFY2(!shown.contains(QStringLiteral("copy-path")), qPrintable(shown));
+
+        // Reset puts paste back where omanta has it, as omanta names it.
+        const QVariantList reset = layout.resetItem(QStringLiteral("file"), again, QStringLiteral("paste"));
+        QVERIFY2(ids(reset).contains(QStringLiteral("copy copy-path- paste move-to")), qPrintable(ids(reset)));
+        QVERIFY(entryOf(reset, QStringLiteral("builtin"), QStringLiteral("paste")).value(QStringLiteral("label")).toString().isEmpty());
+        // A built-in reset from inside a submenu comes out of it.
+        const QVariantList grouped { QVariantMap { { QStringLiteral("type"), QStringLiteral("builtin") }, { QStringLiteral("id"), QStringLiteral("open") } },
+            QVariantMap { { QStringLiteral("type"), QStringLiteral("submenu") }, { QStringLiteral("label"), QStringLiteral("S") },
+                          { QStringLiteral("children"), QVariantList { QVariantMap { { QStringLiteral("type"), QStringLiteral("builtin") },
+                                                                                     { QStringLiteral("id"), QStringLiteral("preview") } } } } } };
+        QCOMPARE(ids(layout.resetItem(QStringLiteral("file"), grouped, QStringLiteral("preview"))), QStringLiteral("open preview S[]"));
+    }
+
+    void editorPreview()
+    {
+        const QString file = freshPath();
+        write(file, "");
+        MenuLayout layout(file);
+        QVariantList list = layout.editable(QStringLiteral("file"), {});
+        list << QVariantMap { { QStringLiteral("type"), QStringLiteral("command") }, { QStringLiteral("label"), QStringLiteral("Photos") },
+                              { QStringLiteral("command"), QStringLiteral("echo %n") },
+                              { QStringLiteral("when"), QVariantMap { { QStringLiteral("extension"), QStringList { QStringLiteral("jpg") } } } } };
+        const QVariantList samples = layout.samples(QStringLiteral("file"), {});
+        QVariantMap mixed, zip;
+        for (const QVariant &v : samples) {
+            if (v.toMap().value(QStringLiteral("label")) == QLatin1String("Two photos and a PDF"))
+                mixed = v.toMap().value(QStringLiteral("context")).toMap();
+            if (v.toMap().value(QStringLiteral("label")) == QLatin1String("A zip file"))
+                zip = v.toMap().value(QStringLiteral("context")).toMap();
+        }
+        QVERIFY(!mixed.isEmpty() && !zip.isEmpty());
+        const QVariantList shown = layout.preview(QStringLiteral("file"), list, mixed, {});
+        const QVariantMap photos = entryOf(shown, QStringLiteral("command"), QStringLiteral("Photos"));
+        QCOMPARE(photos.value(QStringLiteral("runs")).toString(), QStringLiteral("echo scan-1.jpg scan-2.jpg"));
+        QVERIFY(entryOf(shown, QStringLiteral("builtin"), QStringLiteral("extract-here")).isEmpty());
+        QVERIFY(entryOf(shown, QStringLiteral("builtin"), QStringLiteral("restore")).isEmpty());
+        QCOMPARE(entryOf(shown, QStringLiteral("builtin"), QStringLiteral("cut")).value(QStringLiteral("label")).toString(), QStringLiteral("Cut"));
+        QVERIFY(entryOf(shown, QStringLiteral("builtin"), QStringLiteral("create-link")).value(QStringLiteral("sometimes")).toBool());
+        const QVariantList zipShown = layout.preview(QStringLiteral("file"), list, zip, {});
+        QVERIFY(!entryOf(zipShown, QStringLiteral("builtin"), QStringLiteral("extract-here")).isEmpty());
+        QVERIFY(entryOf(zipShown, QStringLiteral("command"), QStringLiteral("Photos")).isEmpty());
+        // Previewing never saved anything.
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().isEmpty());
+    }
+
     void templateParses()
     {
         MenuConfig config;

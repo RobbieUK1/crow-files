@@ -117,6 +117,7 @@ set(OMANTA_QML_FILES
     qml/CrowOverlay.qml # crow-files: zoom percentage, settings notice
     qml/SidebarResizer.qml # crow-files: drag the sidebar's edge
     qml/CrowMenus.qml # crow-files: menus.toml
+    qml/MenuEditorDialog.qml # crow-files: the menu editor
 )
 
 qt_add_executable(omanta src/main.cpp ${OMANTA_SOURCES})

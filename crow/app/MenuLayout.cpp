@@ -428,7 +428,7 @@ bool MenuConfig::parse(const QByteArray &text, MenuConfig *out, QString *error)
     return true;
 }
 
-QByteArray MenuConfig::templateText()
+QByteArray MenuConfig::referenceText()
 {
     return QByteArrayLiteral(
         "# Crow Files menus. Changes here apply the next time a menu opens; a\n"
@@ -449,7 +449,12 @@ QByteArray MenuConfig::templateText()
         "# In the sidebar and tab menus, %f and %d are the entry's or tab's folder,\n"
         "# and when = { section = \"bookmarks\" } (places/bookmarks/devices/network)\n"
         "# limits an item to one part of the sidebar.\n"
-        "#\n"
+        "#\n");
+}
+
+QByteArray MenuConfig::templateText()
+{
+    return referenceText() + QByteArrayLiteral(
         "# Examples (remove the # to use one):\n"
         "#\n"
         "# [[menu.file.items]]\n"
@@ -676,21 +681,14 @@ QVariantList MenuLayout::layout(const QString &menu, const QVariantMap &context)
     return layout(menu, MenuContext::fromVariant(context));
 }
 
-QVariantList MenuLayout::layout(const QString &menu, const MenuContext &context)
+// The working order of a menu: built-in ids, "|" separators, "actions",
+// and config entries (keys "file/@3"). Pointers are into `spec`.
+QList<MenuConfig::OrderNode> MenuConfig::orderFor(const QString &menu, const MenuSpec &spec)
 {
-    m_installed.clear();
-    const MenuSpec spec = m_config.menus.value(menu);
-    const QStringList defaults = MenuConfig::defaultOrder(menu);
-
+    const QStringList defaults = defaultOrder(menu);
     // The working order: built-in ids, "|" separators, "actions", and
     // config entries by index ("#3").
-    struct Node
-    {
-        QString id;                 // built-in id, "|", "actions", or "" for a config entry
-        const MenuEntry *entry = nullptr; // override (built-in) or the entry itself
-        QString key;
-        bool moved = false;         // a built-in now in a submenu: only an anchor here
-    };
+    using Node = OrderNode;
     QList<Node> order;
     const auto indexOf = [&](const QString &id) -> qsizetype {
         for (qsizetype i = 0; i < order.size(); ++i) {
@@ -782,8 +780,17 @@ QVariantList MenuLayout::layout(const QString &menu, const MenuContext &context)
         }
     }
 
+    return order;
+}
+
+QVariantList MenuLayout::layout(const QString &menu, const MenuContext &context)
+{
+    m_installed.clear();
+    const MenuSpec spec = m_config.menus.value(menu);
+    const QList<MenuConfig::OrderNode> order = MenuConfig::orderFor(menu, spec);
+
     QVariantList out;
-    for (const Node &n : std::as_const(order)) {
+    for (const MenuConfig::OrderNode &n : std::as_const(order)) {
         if (n.moved)
             continue;
         if (n.id == QLatin1String("|")) {
@@ -1024,6 +1031,612 @@ QString MenuLayout::run(const QString &key, const MenuContext &context)
         });
         process->start();
     }
+    return {};
+}
+
+// ---- crow-files: the menu editor (phase 4 step 3) -------------------------
+//
+// The editor works on one menu at a time as a plain list of entries (maps,
+// see toMap), every built-in item listed, hidden ones included. Saving
+// writes that menu as layout = "full" and the other menus as they were;
+// the file is checked by parsing it back before it's written, and the old
+// one is kept as menus.toml.bak.
+
+namespace {
+
+QString tomlString(const QString &s)
+{
+    QString out = QStringLiteral("\"");
+    for (const QChar c : s) {
+        switch (c.unicode()) {
+        case '"': out += QStringLiteral("\\\""); break;
+        case '\\': out += QStringLiteral("\\\\"); break;
+        case '\n': out += QStringLiteral("\\n"); break;
+        case '\t': out += QStringLiteral("\\t"); break;
+        case '\r': out += QStringLiteral("\\r"); break;
+        default:
+            if (c.unicode() < 0x20 || c.unicode() == 0x7f)
+                out += QStringLiteral("\\u%1").arg(int(c.unicode()), 4, 16, QLatin1Char('0'));
+            else
+                out += c;
+        }
+    }
+    return out + QLatin1Char('"');
+}
+
+QString tomlList(const QStringList &list)
+{
+    QStringList parts;
+    for (const QString &s : list)
+        parts << tomlString(s);
+    return QLatin1Char('[') + parts.join(QStringLiteral(", ")) + QLatin1Char(']');
+}
+
+const char *typeName(MenuEntry::Type type)
+{
+    switch (type) {
+    case MenuEntry::Builtin: return "builtin";
+    case MenuEntry::Separator: return "separator";
+    case MenuEntry::Submenu: return "submenu";
+    case MenuEntry::Command: return "command";
+    case MenuEntry::Action: return "action";
+    case MenuEntry::Actions: return "actions";
+    }
+    return "builtin";
+}
+
+void renderEntry(QString &out, const QString &table, const MenuEntry &e)
+{
+    out += QStringLiteral("\n[[%1]]\n").arg(table);
+    const auto line = [&](const char *key, const QString &value) {
+        out += QLatin1String(key) + QStringLiteral(" = ") + value + QLatin1Char('\n');
+    };
+    switch (e.type) {
+    case MenuEntry::Builtin: line("builtin", tomlString(e.id)); break;
+    case MenuEntry::Separator: line("separator", QStringLiteral("true")); break;
+    case MenuEntry::Actions: line("actions", QStringLiteral("true")); break;
+    case MenuEntry::Action: line("action", tomlString(e.id)); break;
+    case MenuEntry::Submenu: line("submenu", tomlString(e.label)); break;
+    case MenuEntry::Command:
+        line("label", tomlString(e.label));
+        line("command", tomlString(e.command));
+        break;
+    }
+    if ((e.type == MenuEntry::Command || e.type == MenuEntry::Submenu) && !e.id.isEmpty())
+        line("id", tomlString(e.id));
+    if (e.type == MenuEntry::Builtin && !e.label.isEmpty())
+        line("label", tomlString(e.label));
+    const bool canDress = e.type == MenuEntry::Builtin || e.type == MenuEntry::Submenu || e.type == MenuEntry::Command;
+    if (canDress && !e.icon.isEmpty())
+        line("icon", tomlString(e.icon));
+    const bool canHide = e.type != MenuEntry::Separator && e.type != MenuEntry::Actions;
+    if (canHide && e.hidden)
+        line("hidden", QStringLiteral("true"));
+    if (!e.before.isEmpty())
+        line("before", tomlString(e.before));
+    else if (!e.after.isEmpty())
+        line("after", tomlString(e.after));
+    if (e.type == MenuEntry::Command) {
+        if (e.terminal) line("terminal", QStringLiteral("true"));
+        if (e.confirm) line("confirm", QStringLiteral("true"));
+        if (e.refresh) line("refresh", QStringLiteral("true"));
+        if (e.each) line("each", QStringLiteral("true"));
+    }
+    if (canHide && e.when && !e.when->isEmpty()) {
+        const MenuWhen &w = *e.when;
+        QStringList parts;
+        const auto list = [&](const char *key, const QStringList &values) {
+            if (!values.isEmpty())
+                parts << QLatin1String(key) + QStringLiteral(" = ") + tomlList(values);
+        };
+        list("mime", w.mime);
+        list("extension", w.extensions);
+        list("path", w.paths);
+        list("location", w.locations);
+        if (!w.selection.isEmpty())
+            parts << QStringLiteral("selection = ") + tomlString(w.selection);
+        if (!w.kind.isEmpty())
+            parts << QStringLiteral("kind = ") + tomlString(w.kind);
+        list("requires", w.programs);
+        list("section", w.sections);
+        line("when", QStringLiteral("{ ") + parts.join(QStringLiteral(", ")) + QStringLiteral(" }"));
+    }
+    if (e.type == MenuEntry::Submenu && e.children.isEmpty())
+        line("items", QStringLiteral("[]")); // an empty submenu, just made
+    // Children last: after [[….items.items]] the parent's keys are closed.
+    for (const MenuEntry &c : e.children)
+        renderEntry(out, table + QStringLiteral(".items"), c);
+}
+
+QStringList stringList(const QVariant &v)
+{
+    QStringList out;
+    if (v.typeId() == QMetaType::QString) {
+        // Typed in a field: "jpg, png" or "jpg png".
+        for (const QString &part : v.toString().split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts))
+            out << part;
+        return out;
+    }
+    for (const QVariant &item : v.toList()) {
+        const QString s = item.toString().trimmed();
+        if (!s.isEmpty())
+            out << s;
+    }
+    return out;
+}
+
+// What a built-in item does for a sample: "yes", "no" (omanta hides it
+// there) or "maybe" (it depends on more than the sample shows).
+QString builtinShows(const QString &menu, const QString &id, const MenuContext &c)
+{
+    const bool inTrash = c.folder.startsWith(QLatin1String("trash:"));
+    const bool network = c.folder.startsWith(QLatin1String("network:"));
+    if (menu == QLatin1String("sidebar")) {
+        if (id == QLatin1String("reorder-bookmarks") || id == QLatin1String("remove-bookmark"))
+            return c.section.compare(QLatin1String("Bookmarks"), Qt::CaseInsensitive) == 0 ? QStringLiteral("yes")
+                                                                                          : QStringLiteral("no");
+        if (id == QLatin1String("empty-trash"))
+            return inTrash ? QStringLiteral("yes") : QStringLiteral("no");
+        return QStringLiteral("yes");
+    }
+    if (menu == QLatin1String("tab"))
+        return QStringLiteral("yes");
+    if (id == QLatin1String("restore") || id == QLatin1String("empty-trash"))
+        return inTrash ? QStringLiteral("yes") : QStringLiteral("no");
+    if (id == QLatin1String("trash"))
+        return inTrash ? QStringLiteral("no") : QStringLiteral("yes");
+    if (id == QLatin1String("forget-connection"))
+        return network ? QStringLiteral("yes") : QStringLiteral("no");
+    if (id == QLatin1String("extract-here") || id == QLatin1String("extract-to")) {
+        static const QRegularExpression archive(QStringLiteral("zip|tar|7z|rar|compressed|archive"));
+        for (const MenuContext::Item &item : c.items)
+            if (!item.isDir && archive.match(item.contentType).hasMatch())
+                return QStringLiteral("yes");
+        return QStringLiteral("no");
+    }
+    // Settings, templates and what's installed decide these.
+    if (id == QLatin1String("create-link") || id == QLatin1String("delete") || id == QLatin1String("new-document")
+        || id == QLatin1String("open-with"))
+        return QStringLiteral("maybe");
+    return QStringLiteral("yes");
+}
+
+QStringList actionIds(const QList<MenuEntry> &entries)
+{
+    QStringList ids;
+    for (const MenuEntry &e : entries) {
+        if (e.type == MenuEntry::Action)
+            ids << e.id;
+        ids << actionIds(e.children);
+    }
+    return ids;
+}
+
+} // namespace
+
+QString MenuConfig::builtinLabel(const QString &menu, const QString &id)
+{
+    static const QHash<QString, QString> labels = {
+        { QStringLiteral("open"), QStringLiteral("Open") },
+        { QStringLiteral("open-with"), QStringLiteral("Open With") },
+        { QStringLiteral("preview"), QStringLiteral("Preview") },
+        { QStringLiteral("open-in-terminal"), QStringLiteral("Open in Terminal") },
+        { QStringLiteral("open-in-new-tab"), QStringLiteral("Open in New Tab") },
+        { QStringLiteral("bookmark"), QStringLiteral("Bookmark This Folder") },
+        { QStringLiteral("star"), QStringLiteral("Star") },
+        { QStringLiteral("cut"), QStringLiteral("Cut") },
+        { QStringLiteral("copy"), QStringLiteral("Copy") },
+        { QStringLiteral("copy-path"), QStringLiteral("Copy Path") },
+        { QStringLiteral("paste"), QStringLiteral("Paste") },
+        { QStringLiteral("move-to"), QStringLiteral("Move to…") },
+        { QStringLiteral("copy-to"), QStringLiteral("Copy to…") },
+        { QStringLiteral("create-link"), QStringLiteral("Create Link") },
+        { QStringLiteral("new-folder"), QStringLiteral("New Folder") },
+        { QStringLiteral("new-document"), QStringLiteral("New Document") },
+        { QStringLiteral("rename"), QStringLiteral("Rename…") },
+        { QStringLiteral("compress"), QStringLiteral("Compress…") },
+        { QStringLiteral("extract-here"), QStringLiteral("Extract Here") },
+        { QStringLiteral("extract-to"), QStringLiteral("Extract to…") },
+        { QStringLiteral("forget-connection"), QStringLiteral("Forget Connection") },
+        { QStringLiteral("restore"), QStringLiteral("Restore from Trash") },
+        { QStringLiteral("empty-trash"), QStringLiteral("Empty Trash…") },
+        { QStringLiteral("trash"), QStringLiteral("Move to Trash") },
+        { QStringLiteral("delete"), QStringLiteral("Delete Permanently…") },
+        { QStringLiteral("properties"), QStringLiteral("Properties") },
+        { QStringLiteral("show-hidden"), QStringLiteral("Show Hidden Files") },
+        { QStringLiteral("reload"), QStringLiteral("Reload") },
+        { QStringLiteral("reorder-bookmarks"), QStringLiteral("Reorder Bookmarks") },
+        { QStringLiteral("remove-bookmark"), QStringLiteral("Remove Bookmark") },
+        { QStringLiteral("new-tab"), QStringLiteral("New Tab") },
+        { QStringLiteral("copy-location"), QStringLiteral("Copy Location") },
+        { QStringLiteral("close-other-tabs"), QStringLiteral("Close Other Tabs") },
+        { QStringLiteral("close-tabs-to-right"), QStringLiteral("Close Tabs to the Right") },
+        { QStringLiteral("close-tab"), QStringLiteral("Close Tab") },
+    };
+    Q_UNUSED(menu);
+    return labels.value(id, id);
+}
+
+QByteArray MenuConfig::render() const
+{
+    QString out = QString::fromUtf8(referenceText());
+    out += QStringLiteral("#\n# Saved by Crow Files' menu editor. Hand edits are fine too.\n");
+    for (const QString &name : menuNames()) {
+        const auto it = menus.constFind(name);
+        if (it == menus.constEnd() || (!it->full && it->entries.isEmpty()))
+            continue;
+        out += QStringLiteral("\n[menu.%1]\n").arg(name);
+        if (it->full)
+            out += QStringLiteral("layout = \"full\"\n");
+        for (const MenuEntry &e : it->entries)
+            renderEntry(out, QStringLiteral("menu.%1.items").arg(name), e);
+    }
+    return out.toUtf8();
+}
+
+QVariantMap MenuConfig::toMap(const QString &menu, const MenuEntry &e, const QHash<QString, QString> &actionNames)
+{
+    QVariantMap m {
+        { QStringLiteral("type"), QString::fromLatin1(typeName(e.type)) },
+        { QStringLiteral("id"), e.id },
+        { QStringLiteral("label"), e.label },
+        { QStringLiteral("icon"), e.icon },
+        { QStringLiteral("hidden"), e.hidden },
+    };
+    if (e.type == MenuEntry::Builtin)
+        m.insert(QStringLiteral("defaultLabel"), builtinLabel(menu, e.id));
+    if (e.type == MenuEntry::Action)
+        m.insert(QStringLiteral("defaultLabel"), actionNames.contains(e.id)
+                                                     ? actionNames.value(e.id)
+                                                     : QStringLiteral("%1 (not installed)").arg(e.id));
+    if (e.type == MenuEntry::Command) {
+        m.insert(QStringLiteral("command"), e.command);
+        m.insert(QStringLiteral("terminal"), e.terminal);
+        m.insert(QStringLiteral("confirm"), e.confirm);
+        m.insert(QStringLiteral("refresh"), e.refresh);
+        m.insert(QStringLiteral("each"), e.each);
+    }
+    if (e.when && !e.when->isEmpty()) {
+        const MenuWhen &w = *e.when;
+        m.insert(QStringLiteral("when"), QVariantMap {
+            { QStringLiteral("mime"), w.mime },
+            { QStringLiteral("extension"), w.extensions },
+            { QStringLiteral("path"), w.paths },
+            { QStringLiteral("location"), w.locations },
+            { QStringLiteral("selection"), w.selection },
+            { QStringLiteral("kind"), w.kind },
+            { QStringLiteral("requires"), w.programs },
+            { QStringLiteral("section"), w.sections },
+        });
+    }
+    if (e.type == MenuEntry::Submenu) {
+        QVariantList children;
+        for (const MenuEntry &c : e.children)
+            children << toMap(menu, c, actionNames);
+        m.insert(QStringLiteral("children"), children);
+    }
+    return m;
+}
+
+MenuEntry MenuConfig::fromMap(const QVariantMap &m)
+{
+    static const QHash<QString, MenuEntry::Type> types = {
+        { QStringLiteral("builtin"), MenuEntry::Builtin },  { QStringLiteral("separator"), MenuEntry::Separator },
+        { QStringLiteral("submenu"), MenuEntry::Submenu },  { QStringLiteral("command"), MenuEntry::Command },
+        { QStringLiteral("action"), MenuEntry::Action },    { QStringLiteral("actions"), MenuEntry::Actions },
+    };
+    MenuEntry e;
+    e.type = types.value(m.value(QStringLiteral("type")).toString(), MenuEntry::Separator);
+    e.id = m.value(QStringLiteral("id")).toString().trimmed();
+    e.label = m.value(QStringLiteral("label")).toString();
+    e.icon = m.value(QStringLiteral("icon")).toString().trimmed();
+    e.hidden = m.value(QStringLiteral("hidden")).toBool();
+    e.command = m.value(QStringLiteral("command")).toString().trimmed();
+    e.terminal = m.value(QStringLiteral("terminal")).toBool();
+    e.confirm = m.value(QStringLiteral("confirm")).toBool();
+    e.refresh = m.value(QStringLiteral("refresh")).toBool();
+    e.each = m.value(QStringLiteral("each")).toBool();
+    const QVariantMap when = m.value(QStringLiteral("when")).toMap();
+    if (!when.isEmpty()) {
+        MenuWhen w;
+        w.mime = stringList(when.value(QStringLiteral("mime")));
+        w.extensions = stringList(when.value(QStringLiteral("extension")));
+        w.paths = stringList(when.value(QStringLiteral("path")));
+        w.locations = stringList(when.value(QStringLiteral("location")));
+        w.selection = when.value(QStringLiteral("selection")).toString().trimmed();
+        w.kind = when.value(QStringLiteral("kind")).toString().trimmed();
+        if (w.kind == QLatin1String("any"))
+            w.kind.clear();
+        w.programs = stringList(when.value(QStringLiteral("requires")));
+        w.sections = stringList(when.value(QStringLiteral("section")));
+        if (!w.isEmpty())
+            e.when = w;
+    }
+    for (const QVariant &c : m.value(QStringLiteral("children")).toList())
+        e.children << fromMap(c.toMap());
+    return e;
+}
+
+MenuLayout::MenuLayout(const MenuConfig &config, const LocationDetector &detector)
+    : m_config(config)
+    , m_detector(detector)
+    , m_fixedDetector(true)
+{
+}
+
+QVariantList MenuLayout::editable(const QString &menu, const QVariantList &actions)
+{
+    return editableFor(menu, m_config.menus.value(menu), actions);
+}
+
+QVariantList MenuLayout::defaults(const QString &menu, const QVariantList &actions)
+{
+    return editableFor(menu, MenuSpec(), actions);
+}
+
+QVariantList MenuLayout::editableFor(const QString &menu, const MenuSpec &spec, const QVariantList &actions)
+{
+    QHash<QString, QString> names;
+    QStringList installed;
+    for (const QVariant &v : actions) {
+        const QVariantMap a = v.toMap();
+        const QString id = a.value(QStringLiteral("id")).toString();
+        names.insert(id, a.value(QStringLiteral("name")).toString());
+        installed << id;
+    }
+    const QStringList listed = actionIds(spec.entries);
+    QVariantList out;
+    for (const MenuConfig::OrderNode &n : MenuConfig::orderFor(menu, spec)) {
+        if (n.moved)
+            continue;
+        if (n.id == QLatin1String("|")) {
+            out << QVariantMap { { QStringLiteral("type"), QStringLiteral("separator") } };
+        } else if (n.id == QLatin1String("actions")) {
+            // Each action file as an item of its own, then the place for
+            // ones added later.
+            for (const QString &id : std::as_const(installed)) {
+                if (listed.contains(id))
+                    continue;
+                MenuEntry e;
+                e.type = MenuEntry::Action;
+                e.id = id;
+                out << MenuConfig::toMap(menu, e, names);
+            }
+            out << QVariantMap { { QStringLiteral("type"), QStringLiteral("actions") } };
+        } else if (!n.id.isEmpty()) {
+            MenuEntry e;
+            if (n.entry)
+                e = *n.entry;
+            e.type = MenuEntry::Builtin;
+            e.id = n.id;
+            e.before.clear();
+            e.after.clear();
+            out << MenuConfig::toMap(menu, e, names);
+        } else {
+            MenuEntry e = *n.entry;
+            e.before.clear();
+            e.after.clear();
+            out << MenuConfig::toMap(menu, e, names);
+        }
+    }
+    return out;
+}
+
+QVariantList MenuLayout::resetItem(const QString &menu, const QVariantList &entries, const QString &id)
+{
+    // Take it out, wherever it is.
+    std::function<QVariantList(const QVariantList &)> without = [&](const QVariantList &list) {
+        QVariantList out;
+        for (const QVariant &v : list) {
+            QVariantMap m = v.toMap();
+            const QString type = m.value(QStringLiteral("type")).toString();
+            if (type == QLatin1String("builtin") && m.value(QStringLiteral("id")) == id)
+                continue;
+            if (type == QLatin1String("submenu"))
+                m.insert(QStringLiteral("children"), without(m.value(QStringLiteral("children")).toList()));
+            out << m;
+        }
+        return out;
+    };
+    QVariantList list = without(entries);
+    const QStringList order = MenuConfig::defaultOrder(menu);
+    const qsizetype d = order.indexOf(id);
+    if (d < 0)
+        return entries;
+    const auto topIndex = [&](const QString &other) -> qsizetype {
+        for (qsizetype i = 0; i < list.size(); ++i) {
+            const QVariantMap m = list.at(i).toMap();
+            if (m.value(QStringLiteral("type")) == QLatin1String("builtin") && m.value(QStringLiteral("id")) == other)
+                return i;
+        }
+        return -1;
+    };
+    qsizetype at = -1;
+    // Next to a neighbour from its own group (no separator between them).
+    for (qsizetype i = d - 1; i >= 0 && at < 0 && order.at(i) != QLatin1String("|"); --i) {
+        const qsizetype j = topIndex(order.at(i));
+        if (j >= 0)
+            at = j + 1;
+    }
+    for (qsizetype i = d + 1; i < order.size() && at < 0 && order.at(i) != QLatin1String("|"); ++i) {
+        const qsizetype j = topIndex(order.at(i));
+        if (j >= 0)
+            at = j;
+    }
+    // Else before the first item that comes after it in omanta's order.
+    for (qsizetype i = d + 1; i < order.size() && at < 0; ++i) {
+        const qsizetype j = topIndex(order.at(i));
+        if (j >= 0)
+            at = j;
+    }
+    MenuEntry e;
+    e.type = MenuEntry::Builtin;
+    e.id = id;
+    const QVariantMap fresh = MenuConfig::toMap(menu, e, {});
+    if (at < 0)
+        list << fresh;
+    else
+        list.insert(at, fresh);
+    return list;
+}
+
+QVariantList MenuLayout::samples(const QString &menu, const QVariantMap &current)
+{
+    const QString home = QDir::homePath();
+    const auto item = [](const QString &path, bool isDir, const QString &type) {
+        return QVariantMap { { QStringLiteral("path"), path }, { QStringLiteral("isDir"), isDir },
+                             { QStringLiteral("contentType"), type } };
+    };
+    const auto sample = [](const QString &label, const QString &folder, const QVariantList &items,
+                           const QString &section = QString()) {
+        return QVariantMap { { QStringLiteral("label"), label },
+                             { QStringLiteral("context"),
+                               QVariantMap { { QStringLiteral("folder"), folder },
+                                             { QStringLiteral("items"), items },
+                                             { QStringLiteral("section"), section } } } };
+    };
+    QVariantList out;
+    if (!current.isEmpty() && menuFor(current) == menu
+        && (menu == QLatin1String("file") || menu == QLatin1String("folder") || menu == QLatin1String("empty")))
+        out << QVariantMap { { QStringLiteral("label"), tr("What's selected now") }, { QStringLiteral("context"), current } };
+    const QString pictures = home + QStringLiteral("/Pictures");
+    const QString documents = home + QStringLiteral("/Documents");
+    if (menu == QLatin1String("file")) {
+        out << sample(tr("One photo"), pictures, { item(pictures + QStringLiteral("/holiday.jpg"), false, QStringLiteral("image/jpeg")) });
+        out << sample(tr("A PDF"), documents, { item(documents + QStringLiteral("/invoice.pdf"), false, QStringLiteral("application/pdf")) });
+        out << sample(tr("Two photos and a PDF"), documents,
+                      { item(documents + QStringLiteral("/scan-1.jpg"), false, QStringLiteral("image/jpeg")),
+                        item(documents + QStringLiteral("/scan-2.jpg"), false, QStringLiteral("image/jpeg")),
+                        item(documents + QStringLiteral("/invoice.pdf"), false, QStringLiteral("application/pdf")) });
+        out << sample(tr("A zip file"), home + QStringLiteral("/Downloads"),
+                      { item(home + QStringLiteral("/Downloads/photos.zip"), false, QStringLiteral("application/zip")) });
+        out << sample(tr("A file in the Trash"), QStringLiteral("trash:///"),
+                      { item(QStringLiteral("trash:///notes.txt"), false, QStringLiteral("text/plain")) });
+    } else if (menu == QLatin1String("folder")) {
+        out << sample(tr("One folder"), pictures, { item(pictures + QStringLiteral("/Holidays"), true, QString()) });
+        out << sample(tr("Two folders"), pictures, { item(pictures + QStringLiteral("/Holidays"), true, QString()),
+                                                    item(pictures + QStringLiteral("/Family"), true, QString()) });
+    } else if (menu == QLatin1String("empty")) {
+        out << sample(tr("Empty space in Pictures"), pictures, {});
+        out << sample(tr("Empty space in the Trash"), QStringLiteral("trash:///"), {});
+    } else if (menu == QLatin1String("sidebar")) {
+        out << sample(tr("A bookmark"), documents, { item(documents, true, QStringLiteral("inode/directory")) },
+                      QStringLiteral("Bookmarks"));
+        out << sample(tr("Home (a place)"), home, { item(home, true, QStringLiteral("inode/directory")) },
+                      QStringLiteral("Places"));
+        out << sample(tr("Trash"), QStringLiteral("trash:///"),
+                      { item(QStringLiteral("trash:///"), true, QStringLiteral("inode/directory")) }, QStringLiteral("Places"));
+    } else if (menu == QLatin1String("tab")) {
+        out << sample(tr("A tab showing Pictures"), pictures, { item(pictures, true, QStringLiteral("inode/directory")) });
+    }
+    return out;
+}
+
+QVariantList MenuLayout::preview(const QString &menu, const QVariantList &entries, const QVariantMap &context,
+                                 const QVariantList &actions)
+{
+    MenuConfig config = m_config;
+    MenuSpec spec;
+    spec.full = true;
+    for (const QVariant &v : entries)
+        spec.entries << MenuConfig::fromMap(v.toMap());
+    config.menus.insert(menu, spec);
+    MenuLayout draft(config, detector());
+    const MenuContext c = MenuContext::fromVariant(context);
+    QHash<QString, QString> names;
+    for (const QVariant &v : actions)
+        names.insert(v.toMap().value(QStringLiteral("id")).toString(), v.toMap().value(QStringLiteral("name")).toString());
+
+    std::function<QVariantList(const QVariantList &)> dress = [&](const QVariantList &list) {
+        QVariantList out;
+        for (const QVariant &v : list) {
+            QVariantMap m = v.toMap();
+            const QString type = m.value(QStringLiteral("type")).toString();
+            if (type == QLatin1String("builtin")) {
+                const QString id = m.value(QStringLiteral("id")).toString();
+                const QString shows = builtinShows(menu, id, c);
+                if (shows == QLatin1String("no"))
+                    continue;
+                if (m.value(QStringLiteral("label")).toString().isEmpty())
+                    m.insert(QStringLiteral("label"), MenuConfig::builtinLabel(menu, id));
+                m.insert(QStringLiteral("sometimes"), shows == QLatin1String("maybe"));
+            } else if (type == QLatin1String("action")) {
+                const QString id = m.value(QStringLiteral("id")).toString();
+                if (!names.contains(id))
+                    continue;
+                m.insert(QStringLiteral("label"), names.value(id));
+                m.insert(QStringLiteral("sometimes"), true); // its own file types decide
+            } else if (type == QLatin1String("actions")) {
+                continue; // action files added later
+            } else if (type == QLatin1String("submenu")) {
+                const QVariantList children = dress(m.value(QStringLiteral("children")).toList());
+                bool any = false;
+                for (const QVariant &child : children)
+                    any = any || child.toMap().value(QStringLiteral("type")) != QLatin1String("separator");
+                if (!any)
+                    continue;
+                m.insert(QStringLiteral("children"), children);
+            } else if (type == QLatin1String("command")) {
+                const QList<QStringList> runs = draft.invocations(m.value(QStringLiteral("key")).toString(), c);
+                QStringList lines;
+                for (const QStringList &argv : runs) {
+                    QStringList quoted;
+                    for (const QString &part : argv)
+                    {
+                        static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_@%+=:,./~-]+$"));
+                        const QString shown = part == argv.first() ? QFileInfo(part).fileName() : part;
+                        quoted << (plain.match(shown).hasMatch() ? shown : shellQuote(shown));
+                    }
+                    lines << quoted.join(QLatin1Char(' '));
+                }
+                m.insert(QStringLiteral("runs"), lines.isEmpty() ? tr("can't run: the program isn't installed")
+                                                                 : lines.join(QLatin1Char('\n')));
+            }
+            out << m;
+        }
+        // Separators: none first, last or twice in a row.
+        QVariantList tidy;
+        for (const QVariant &v : std::as_const(out)) {
+            const bool sep = v.toMap().value(QStringLiteral("type")) == QLatin1String("separator");
+            if (sep && (tidy.isEmpty() || tidy.last().toMap().value(QStringLiteral("type")) == QLatin1String("separator")))
+                continue;
+            tidy << v;
+        }
+        while (!tidy.isEmpty() && tidy.last().toMap().value(QStringLiteral("type")) == QLatin1String("separator"))
+            tidy.removeLast();
+        return tidy;
+    };
+    return dress(draft.layout(menu, c));
+}
+
+QString MenuLayout::save(const QString &menu, const QVariantList &entries)
+{
+    if (!MenuConfig::menuNames().contains(menu))
+        return tr("There's no “%1” menu.").arg(menu);
+    MenuConfig config = m_config;
+    MenuSpec spec;
+    spec.full = true;
+    for (const QVariant &v : entries)
+        spec.entries << MenuConfig::fromMap(v.toMap());
+    config.menus.insert(menu, spec);
+    const QByteArray text = config.render();
+    MenuConfig check;
+    QString error;
+    if (!MenuConfig::parse(text, &check, &error))
+        return tr("Not saved: %1").arg(error);
+    if (m_path.isEmpty())
+        return tr("Not saved: no menus file.");
+    QDir().mkpath(QFileInfo(m_path).absolutePath());
+    if (QFile::exists(m_path)) {
+        const QString backup = m_path + QStringLiteral(".bak");
+        QFile::remove(backup);
+        QFile::copy(m_path, backup);
+    }
+    QSaveFile file(m_path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit())
+        return tr("Couldn't save %1: %2").arg(m_path, file.errorString());
+    load();
+    watch();
     return {};
 }
 

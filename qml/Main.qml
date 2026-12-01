@@ -1564,10 +1564,26 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             onTriggered: shortcutsDialog.open()
         }
 
+        // crow-files: the menu editor (menus.toml)
+        MenuItem {
+            text: qsTr("Edit Menus…")
+            onTriggered: root.openMenuEditor()
+        }
+
         MenuItem {
             text: qsTr("About Files")
             onTriggered: aboutDialog.open()
         }
+    }
+
+    // crow-files: the menu editor; "What's selected now" previews the window's selection.
+    function openMenuEditor() {
+        menuEditor.show(root.currentTab ? CrowMenus.contextFor(root.currentTab, {}) : {});
+    }
+
+    MenuEditorDialog {
+        id: menuEditor
+        onClosed: root.returnFocusToView()
     }
 
     PreferencesDialog {

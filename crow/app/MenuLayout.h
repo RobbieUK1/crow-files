@@ -97,8 +97,25 @@ struct MenuConfig
     static QStringList defaultOrder(const QString &menu);
     static bool isBuiltin(const QString &menu, const QString &id);
 
+    // A menu's working order (see MenuLayout::layout).
+    struct OrderNode
+    {
+        QString id;                       // built-in id, "|", "actions", or "" for a config entry
+        const MenuEntry *entry = nullptr; // override (built-in) or the entry itself
+        QString key;
+        bool moved = false;               // a built-in now in a submenu: only an anchor here
+    };
+    static QList<OrderNode> orderFor(const QString &menu, const MenuSpec &spec);
+
     static bool parse(const QByteArray &text, MenuConfig *out, QString *error);
-    static QByteArray templateText();
+    static QByteArray referenceText(); // the comment block that explains the file
+    static QByteArray templateText();  // that, plus commented examples
+
+    // The editor (phase 4 step 3).
+    static QString builtinLabel(const QString &menu, const QString &id);
+    QByteArray render() const; // the whole file, comments explaining it on top
+    static QVariantMap toMap(const QString &menu, const MenuEntry &e, const QHash<QString, QString> &actionNames);
+    static MenuEntry fromMap(const QVariantMap &map);
 };
 
 // What a menu is opened on: the selected items (or none) and the folder.
@@ -152,6 +169,27 @@ public:
     // The processes run() would start, for tests: argv per process.
     QList<QStringList> invocations(const QString &key, const MenuContext &context) const;
 
+    // ---- The editor. Entries are maps: { type, id, label, defaultLabel, icon,
+    // hidden, when: {mime, extension, path, location, selection, kind,
+    // requires, section}, command, terminal, confirm, refresh, each,
+    // children }. `actions` is UserActions.installedActions().
+    // The menu as the editor shows it: every built-in item listed (hidden
+    // ones too), each action file as an item, in the menu's current order.
+    Q_INVOKABLE QVariantList editable(const QString &menu, const QVariantList &actions);
+    Q_INVOKABLE QVariantList defaults(const QString &menu, const QVariantList &actions);
+    // The list with one built-in item back as omanta has it, in its place.
+    Q_INVOKABLE QVariantList resetItem(const QString &menu, const QVariantList &entries, const QString &id);
+    // Sample selections to preview with: [{label, context}].
+    Q_INVOKABLE QVariantList samples(const QString &menu, const QVariantMap &current);
+    // What the menu would show for `context` with these entries, labels
+    // filled in; built-ins that depend on more than the sample have
+    // sometimes = true, commands say what they would run ("runs").
+    Q_INVOKABLE QVariantList preview(const QString &menu, const QVariantList &entries, const QVariantMap &context,
+                                     const QVariantList &actions);
+    // Writes the menu (as layout = "full") to menus.toml, the rest as it
+    // was; the old file stays as menus.toml.bak. "" or what went wrong.
+    Q_INVOKABLE QString save(const QString &menu, const QVariantList &entries);
+
     // For tests: classify locations from made-up mount tables.
     void setDetectorForTesting(const LocationDetector &detector);
 
@@ -162,6 +200,8 @@ Q_SIGNALS:
     void commandFinished(const QString &folder, bool refresh);
 
 private:
+    MenuLayout(const MenuConfig &config, const LocationDetector &detector); // in memory, for previews
+    QVariantList editableFor(const QString &menu, const MenuSpec &spec, const QVariantList &actions);
     void load();
     void watch();
     void setProblem(const QString &problem);
