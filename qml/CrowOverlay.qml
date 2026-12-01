@@ -77,7 +77,11 @@ Item {
 
     Rectangle {
         objectName: "crowSettingsProblem"
-        visible: overlay.appearance && overlay.appearance.problem !== ""
+        visible: text !== "" // settings.toml or menus.toml
+        readonly property string text: overlay.appearance && overlay.appearance.problem !== ""
+                                       ? overlay.appearance.problem
+                                       : Platform.crowMenus && Platform.crowMenus.problem !== ""
+                                         ? Platform.crowMenus.problem : ""
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -98,8 +102,8 @@ Item {
             wrapMode: Text.Wrap
             color: Colors.text
             font.pixelSize: Sizes.text(12)
-            text: overlay.appearance
-                  ? qsTr("Crow Files couldn't use %1 — keeping the last good settings.").arg(overlay.appearance.problem)
+            text: parent.text !== ""
+                  ? qsTr("Crow Files couldn't use %1 — keeping the last good settings.").arg(parent.text)
                   : ""
         }
     }

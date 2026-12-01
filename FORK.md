@@ -18,6 +18,7 @@ separately and never conflict with upstream merges.
 | File | Why |
 | --- | --- |
 | `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off |
+| `qml/Main.qml` (context menu) | Phase 4: every built-in context-menu item has `objectName: "crow:<id>"` and its text goes through `CrowMenus.label`; omanta's separators are marked `crow:|`; New Document joins the menu once (instead of being inserted/removed) and `CrowMenus.arrange` sets it aside when there are no templates; `onAboutToShow` ends with one `CrowMenus.arrange` call; `crowRunCommand`, a confirm dialog and a reload after `refresh = true` commands |
 | `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits. Phase 3: `ApplicationWindow` instead of `Window` (passes the zoomed font to controls and dialogs); Ctrl +/−/0 zoom everything; the View options −/+ say "Smaller/Larger icons"; a `CrowOverlay`; the sidebar's width comes from `Sizes.sidebarWidth`, with a `SidebarResizer` on its edge, and the header's name hides when it doesn't fit; sizes converted to size tokens |
 | `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
 | `README.md` | Crow Files header crediting omanta and 28allday, with links |
@@ -27,12 +28,13 @@ separately and never conflict with upstream merges.
 | `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts, a `CrowOverlay` and the resizable sidebar, as in `Main.qml`; sizes converted to size tokens |
 | `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |
 | `qml/PreferencesDialog.qml` | An "OLED Black Backgrounds" switch under Appearance (with its caption), kept in step with hand edits; sizes converted to size tokens |
-| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, and that OLED mode blackens the backgrounds live; starts each run at 100% |
+| `qml/Tab.qml` | `crowSelection()`: the selected rows' paths, folder flags and types, for menus.toml conditions |
+| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, that OLED mode blackens the backgrounds live, and that menus.toml rearranges the real context menu; starts each run at 100% |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
-| `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml` and `qml/SidebarResizer.qml` added to the QML file list (Sizes as a singleton) |
+| `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml`, `qml/SidebarResizer.qml` and `qml/CrowMenus.qml` added to the QML file list (Sizes as a singleton) |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
 | `src/Application.cpp` | "Is it a folder?" when opening windows goes through `crow::pathKind` (never waits long on Drive/NAS) |
-| `src/Platform.{h,cpp}` | `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
+| `src/Platform.{h,cpp}` | `crowMenus` (menus.toml, `crow::MenuLayout`); `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
 | `src/Location.cpp` | `parent()` worked out from the path text: `QDir::cdUp()` stat'ed the parent and froze the window on a dead mount (also an upstream bug) |
 | `src/DirectoryModel.{h,cpp}` | Drive/NAS folders are handed to `crow::NetworkFolder` (hooks in `beginLoad`, `armMonitor` and the two listing callbacks): polled instead of watched with inotify, shown from memory when unreachable, and listed with `NetworkFolder::listingAttributes()` (no file reads) |
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
@@ -68,7 +70,10 @@ separately and never conflict with upstream merges.
 | `crow/app/Appearance.*` | `~/.config/crow-files/settings.toml`: the zoom level (50–300%), the sidebar's width and OLED mode, reloaded live, last good settings kept on a mistake |
 | `qml/Sizes.qml` | The size tokens: `Sizes.text(n)`, `Sizes.px(n)`, `Sizes.body`, `Sizes.line`, `Sizes.fit(n, room)` |
 | `qml/SidebarResizer.qml` | The sidebar's draggable right edge (double-click: the usual width) |
-| `qml/CrowOverlay.qml` | Over each window: Ctrl + scroll zoom, the brief zoom percentage, the settings.toml notice |
+| `crow/app/MenuLayout.*` | `~/.config/crow-files/menus.toml`: parsing (line-numbered errors, last good kept), each menu's layout, the conditions, the placeholders, running commands |
+| `qml/CrowMenus.qml` | Arranges an omanta menu by that layout each time it opens (items set aside, never destroyed) |
+| `tests/crow/tst_menulayout.cpp` | menus.toml: layouts, conditions, placeholders, quoting, mistakes |
+| `qml/CrowOverlay.qml` | Over each window: Ctrl + scroll zoom, the brief zoom percentage, the settings.toml / menus.toml notice |
 | `tests/crow/tst_appearance.cpp` | settings.toml: parsing, steps and limits, saving, live hand edits, mistakes |
 | `crow/app/AppHealth.*` | The window's shared `LocationHealth` |
 | `crow/app/StallWatch.*` | With `CROW_STALL_LOG=FILE`, logs every time the window's thread is late by over 100 ms (the freeze check) |

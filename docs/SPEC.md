@@ -209,6 +209,9 @@ command = "labeltrim --print %f"
 when = { mime = ["application/pdf"], selection = "one" }
 ```
 
+- *Phase 4 plan:* step 1 menus.toml with the file, folder and empty-space menus (below); step 2 the sidebar and tab menus; step 3 the editor (live preview, drag to reorder, reset per item).
+- *Built (phase 4 step 1, 2026-12-01):* `~/.config/crow-files/menus.toml` (a commented example is written on first run). `[menu.file]`, `[menu.folder]` (only folders selected) and `[menu.empty]` each start from omanta's menu. **Decision — two ways to write a menu:** `layout = "changes"` (the default) changes built-in items where they are (`hidden`, `label`, `icon`, `when`) or moves them (`before`/`after`) and adds new entries; `layout = "full"` lists the whole menu, and built-in items it leaves out are added at the end (so nothing vanishes unnoticed; `hidden = true` removes one). Entries: `builtin`, `separator`, `submenu` (with `items`, up to three deep; built-ins listed inside move there), `command` (with `label`, `terminal`, `confirm`, `refresh`, `each`), `action` (one of omanta's action files) and `actions = true` (where the rest of them go). Conditions (`when`): `mime`, `extension`, `path` (globs, `~` and `**`), `location` (local/nas/drive), `selection` (none/one/many/any, a number, `>=2`…), `kind` (file/folder), `requires`. **Decision — filtered selections:** as with omanta's actions, a command shows when at least one selected item matches its conditions, `selection` counts the matching items, and the command runs on the matching items only. Placeholders: `%f` the files, `%n` their names, `%d` the folder, `%%` a percent sign; the command is split like a shell would (quotes and backslashes), with no shell features unless it runs `sh -c`. Types come from the listing (nothing reads the files). omanta's items keep their own logic; hidden ones are set aside, not destroyed, so removing a line brings the original back. A mistake keeps the last good menus and shows which line. Checks: `tests/crow/tst_menulayout.cpp`, `tst_qmlviews` (`crowMenusRearrangeTheContextMenu`).
+
 ## Sidebar
 
 omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookmarks shared with GTK and drag-to-reorder. The fork adds, in a new `sidebar.toml`:
@@ -271,6 +274,7 @@ Each phase ends in something usable. Don't start a phase until the previous one'
 3. **Zoom and OLED mode** (scope cut 2026-12-01)
    - Text-and-icon zoom everywhere, size tokens, the resizable sidebar, and an OLED switch (true-black backgrounds over the Omarchy theme).
    - Done when: every window looks right from 50% to 300%, OLED mode turns on and off live, and Omarchy theme switching still restyles live with OLED mode on or off.
+   - *Passed 2026-12-01:* the owner installed r65 and confirmed zoom, the resizable sidebar and OLED mode.
 4. **Context menus** (about 3–4 weeks)
    - `menus.toml`, built-in item control, the new conditions, the extra menus, the editor.
    - Done when: every built-in item can be hidden, moved and restored, and a custom action runs correctly on a filtered selection.

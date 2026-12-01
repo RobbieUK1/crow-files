@@ -1013,6 +1013,45 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         onTriggered: root.flashText = ""
     }
 
+    // ---- crow-files: the owner's own menu commands (menus.toml) -----------
+
+    function crowRunCommand(entry, context) {
+        if (entry.confirm) {
+            crowCommandConfirm.entry = entry;
+            crowCommandConfirm.context = context;
+            crowCommandConfirm.message = entry.count > 0
+                ? qsTr("Run “%1” on %n item(s)?", "", entry.count).arg(entry.label)
+                : qsTr("Run “%1”?").arg(entry.label);
+            crowCommandConfirm.open();
+            return;
+        }
+        const problem = Platform.crowMenus.run(entry.key, context);
+        if (problem !== "")
+            root.flash(problem);
+    }
+
+    ConfirmDialog {
+        id: crowCommandConfirm
+        property var entry: null
+        property var context: ({})
+        confirmText: qsTr("Run")
+        onClosed: root.returnFocusToView()
+        onConfirmed: {
+            const problem = Platform.crowMenus.run(entry.key, context);
+            if (problem !== "")
+                root.flash(problem);
+        }
+    }
+
+    Connections {
+        target: Platform.crowMenus
+        // refresh = true: the folder the command ran in shows its results.
+        function onCommandFinished(folder, refresh) {
+            if (refresh && root.currentTab && root.currentTab.path === folder)
+                root.currentTab.reload();
+        }
+    }
+
     // ---- file operations --------------------------------------------------
 
     function selection() { return currentTab ? currentTab.selectedPaths() : []; }
@@ -1816,6 +1855,11 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         property string openWithContentType: ""
         property var templateFiles: []
         property bool newDocumentShown: false
+        // crow-files: menus.toml (qml/CrowMenus.qml)
+        property var crowState: null
+        property var crowLabels: ({})
+        property var crowContext: ({})
+        property bool crowNewDocument: false
         onAboutToShow: {
             folderBookmarked = root.currentTab
                 ? sidebar.isBookmarked(root.currentTab.path) : false;
@@ -1860,23 +1904,24 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             templateFiles = Platform.templates();
             const wantNewDocument = templateFiles.length > 0 && root.currentTab
                 && root.currentTab.batchRenamable && Platform.isLocal(root.currentTab.path);
-            if (wantNewDocument !== newDocumentShown) {
-                if (wantNewDocument) {
-                    let at = contextMenu.count;
-                    for (let i = 0; i < contextMenu.count; ++i) {
-                        const item = contextMenu.itemAt(i);
-                        if (item && item.text === qsTr("New Folder")) { at = i + 1; break; }
-                    }
-                    contextMenu.insertMenu(at, newDocumentMenu);
-                } else {
-                    contextMenu.removeMenu(newDocumentMenu);
-                }
-                newDocumentShown = wantNewDocument;
+            // crow-files: New Document joins the menu once and stays;
+            // CrowMenus.arrange sets it aside when there are no templates.
+            if (!newDocumentShown) {
+                contextMenu.addMenu(newDocumentMenu);
+                newDocumentShown = true;
             }
+            crowNewDocument = wantNewDocument;
+
+            // crow-files: order, names and extra items from menus.toml.
+            crowContext = CrowMenus.contextFor(root.currentTab, { "new-document": wantNewDocument });
+            CrowMenus.arrange(contextMenu,
+                              Platform.crowMenus ? Platform.crowMenus.menuFor(crowContext) : "file",
+                              crowContext, entry => root.crowRunCommand(entry, crowContext));
         }
 
         MenuItem {
-            text: "Open"
+            objectName: "crow:open" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "open", "Open")
             enabled: root.currentTab && root.currentTab.selectionCount > 0
             onTriggered: root.currentTab.activate(root.currentTab.currentIndex)
         }
@@ -1887,7 +1932,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         // is not one file.
         Menu {
             id: openWithMenu
-            title: qsTr("Open With")
+            objectName: "crow:open-with" // crow-files: menus.toml
+            title: CrowMenus.label(contextMenu, "open-with", qsTr("Open With"))
             enabled: contextMenu.openWithPath !== ""
 
             Instantiator {
@@ -1918,15 +1964,17 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: qsTr("Preview")
+            objectName: "crow:preview" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "preview", qsTr("Preview"))
             enabled: root.currentTab && root.currentTab.selectionCount === 1
             onTriggered: root.currentTab.preview(false)
         }
 
-        MenuSeparator {}
+        MenuSeparator { objectName: "crow:|" } // crow-files: menus.toml places its own
 
         MenuItem {
-            text: "Open in Terminal"
+            objectName: "crow:open-in-terminal" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "open-in-terminal", "Open in Terminal")
             // A terminal needs a working directory; the sampled terminalDir
             // is empty when there is nowhere local to land (trash://, an
             // unresolved remote view).
@@ -1935,7 +1983,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: "Open in New Tab"
+            objectName: "crow:open-in-new-tab" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "open-in-new-tab", "Open in New Tab")
             enabled: root.currentTab && root.currentTab.selectionCount === 1
             onTriggered: {
                 const selected = root.currentTab.selectedPaths();
@@ -1945,7 +1994,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: contextMenu.folderBookmarked ? qsTr("Remove Bookmark") : qsTr("Bookmark This Folder")
+            objectName: "crow:bookmark" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "bookmark", contextMenu.folderBookmarked ? qsTr("Remove Bookmark") : qsTr("Bookmark This Folder"))
             enabled: root.folderBookmarkable
             onTriggered: root.toggleBookmark()
         }
@@ -1953,7 +2003,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         MenuItem {
             // Nautilus's star toggle: Star when anything in the selection is
             // unstarred, Unstar only when the whole selection is starred.
-            text: contextMenu.selectionStarred ? qsTr("Unstar") : qsTr("Star")
+            objectName: "crow:star" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "star", contextMenu.selectionStarred ? qsTr("Unstar") : qsTr("Star"))
             // Local folders, the Starred view itself and Recent (paths in
             // both resolve to the real files); trash rows have nothing to pin.
             enabled: root.currentTab && root.currentTab.selectionCount > 0
@@ -1968,16 +2019,18 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             }
         }
 
-        MenuSeparator {}
+        MenuSeparator { objectName: "crow:|" } // crow-files: menus.toml places its own
 
         MenuItem {
-            text: qsTr("Cut")
+            objectName: "crow:cut" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "cut", qsTr("Cut"))
             enabled: root.currentTab && root.currentTab.selectionCount > 0
             onTriggered: Clipboard.cutFiles(root.selection())
         }
 
         MenuItem {
-            text: qsTr("Copy")
+            objectName: "crow:copy" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "copy", qsTr("Copy"))
             enabled: root.currentTab && root.currentTab.selectionCount > 0
             onTriggered: Clipboard.copyFiles(root.selection())
         }
@@ -1985,25 +2038,29 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         MenuItem {
             // The selection's paths as plain text, one per line — the
             // per-file twin of the path bar's Copy Location.
-            text: qsTr("Copy Path")
+            objectName: "crow:copy-path" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "copy-path", qsTr("Copy Path"))
             enabled: root.currentTab && root.currentTab.selectionCount > 0
             onTriggered: Clipboard.copyText(root.selection().join("\n"))
         }
 
         MenuItem {
-            text: qsTr("Paste")
+            objectName: "crow:paste" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "paste", qsTr("Paste"))
             enabled: Clipboard.hasFiles && root.viewWritable
             onTriggered: root.paste()
         }
 
         MenuItem {
-            text: qsTr("Move to…")
+            objectName: "crow:move-to" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "move-to", qsTr("Move to…"))
             enabled: root.currentTab && root.currentTab.selectionCount > 0
             onTriggered: root.transferSelectedTo(true)
         }
 
         MenuItem {
-            text: qsTr("Copy to…")
+            objectName: "crow:copy-to" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "copy-to", qsTr("Copy to…"))
             enabled: root.currentTab && root.currentTab.selectionCount > 0
             onTriggered: root.transferSelectedTo(false)
         }
@@ -2011,7 +2068,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         MenuItem {
             // Nautilus's optional Create Link action — hidden until the
             // preference turns it on.
-            text: qsTr("Create Link")
+            objectName: "crow:create-link" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "create-link", qsTr("Create Link"))
             visible: Settings.showCreateLink
             height: visible ? implicitHeight : 0
             enabled: root.currentTab && root.currentTab.selectionCount > 0
@@ -2019,16 +2077,18 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             onTriggered: FileOperations.createLink(root.selection(), root.currentTab.path)
         }
 
-        MenuSeparator {}
+        MenuSeparator { objectName: "crow:|" } // crow-files: menus.toml places its own
 
         MenuItem {
-            text: qsTr("New Folder")
+            objectName: "crow:new-folder" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "new-folder", qsTr("New Folder"))
             enabled: root.viewWritable
             onTriggered: root.newFolder()
         }
 
         MenuItem {
-            text: qsTr("Rename…")
+            objectName: "crow:rename" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "rename", qsTr("Rename…"))
             // One item renames inline; several open batch rename, which
             // needs a real directory under it. Recent rows are pointers —
             // nothing there is renamable.
@@ -2039,21 +2099,24 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: qsTr("Compress…")
+            objectName: "crow:compress" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "compress", qsTr("Compress…"))
             enabled: root.currentTab && root.currentTab.selectionCount > 0
                      && root.currentTab.batchRenamable && Platform.isLocal(root.currentTab.path)
             onTriggered: root.compressSelected()
         }
 
         MenuItem {
-            text: qsTr("Extract Here")
+            objectName: "crow:extract-here" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "extract-here", qsTr("Extract Here"))
             visible: contextMenu.selectionExtractable
             height: visible ? implicitHeight : 0
             onTriggered: root.extractSelected()
         }
 
         MenuItem {
-            text: qsTr("Extract to…")
+            objectName: "crow:extract-to" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "extract-to", qsTr("Extract to…"))
             visible: contextMenu.selectionExtractable
             height: visible ? implicitHeight : 0
             onTriggered: root.extractSelectedTo()
@@ -2063,7 +2126,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             // Nautilus's label for dropping a server from the known list.
             // Only for remembered servers — a discovered or mounted row has
             // nothing here to forget.
-            text: qsTr("Forget Connection")
+            objectName: "crow:forget-connection" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "forget-connection", qsTr("Forget Connection"))
             visible: root.viewingNetwork
             height: visible ? implicitHeight : 0
             enabled: contextMenu.selectionForgettable
@@ -2071,7 +2135,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: qsTr("Restore from Trash")
+            objectName: "crow:restore" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "restore", qsTr("Restore from Trash"))
             visible: root.viewingTrash
             height: visible ? implicitHeight : 0
             enabled: root.currentTab && root.currentTab.selectionCount > 0
@@ -2079,7 +2144,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: qsTr("Empty Trash…")
+            objectName: "crow:empty-trash" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "empty-trash", qsTr("Empty Trash…"))
             visible: root.viewingTrash
             height: visible ? implicitHeight : 0
             enabled: root.visibleCount > 0
@@ -2087,7 +2153,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: qsTr("Move to Trash")
+            objectName: "crow:trash" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "trash", qsTr("Move to Trash"))
             visible: !root.viewingTrash
             height: visible ? implicitHeight : 0
             enabled: root.currentTab && root.currentTab.selectionCount > 0
@@ -2095,7 +2162,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
 
         MenuItem {
-            text: qsTr("Delete Permanently…")
+            objectName: "crow:delete" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "delete", qsTr("Delete Permanently…"))
             // Nautilus hides this behind a preference — except in the trash,
             // where permanent delete is the only kind there is. Shift+Delete
             // works regardless, as the preference dialog says.
@@ -2105,26 +2173,30 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             onTriggered: root.deleteSelected()
         }
 
-        MenuSeparator {}
+        MenuSeparator { objectName: "crow:|" } // crow-files: menus.toml places its own
 
         MenuItem {
-            text: qsTr("Properties")
+            objectName: "crow:properties" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "properties", qsTr("Properties"))
             onTriggered: root.showProperties()
         }
 
-        MenuSeparator {}
+        MenuSeparator { objectName: "crow:|" } // crow-files: menus.toml places its own
 
         MenuItem {
-            text: root.currentTab && root.currentTab.showHidden ? "Hide Hidden Files" : "Show Hidden Files"
+            objectName: "crow:show-hidden" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "show-hidden", root.currentTab && root.currentTab.showHidden ? "Hide Hidden Files" : "Show Hidden Files")
             onTriggered: root.currentTab.showHidden = !root.currentTab.showHidden
         }
 
         MenuItem {
-            text: "Reload"
+            objectName: "crow:reload" // crow-files: menus.toml
+            text: CrowMenus.label(contextMenu, "reload", "Reload")
             onTriggered: root.currentTab.reload()
         }
 
         MenuSeparator {
+            objectName: "crow:|" // crow-files: menus.toml places its own
             visible: contextMenu.selectionActions.length > 0
             height: visible ? implicitHeight : 0
         }
@@ -2154,7 +2226,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
     // there are no templates.
     Menu {
         id: newDocumentMenu
-        title: qsTr("New Document")
+        objectName: "crow:new-document" // crow-files: menus.toml
+        title: CrowMenus.label(contextMenu, "new-document", qsTr("New Document"))
 
         Instantiator {
             model: contextMenu.templateFiles

@@ -105,6 +105,7 @@ private Q_SLOTS:
     void pasteKeepsCopiedFilesOnClipboard();
     void moveAndCopyToPickedFolder();
     void copyPathPutsSelectionOnClipboard();
+    void crowMenusRearrangeTheContextMenu(); // crow-files
     void thumbnailsFollowInPlaceEdits();
     void dragPreviewSurvivesItsOwner();
     void dragCardKeepsEveryCharacter();
@@ -131,6 +132,8 @@ void TestQmlViews::initTestCase()
     // file in the build folder, set by crow/CMakeLists.txt).
     if (!qEnvironmentVariableIsEmpty("CROW_SETTINGS_FILE"))
         QFile::remove(qEnvironmentVariable("CROW_SETTINGS_FILE"));
+    if (!qEnvironmentVariableIsEmpty("CROW_MENUS_FILE"))
+        QFile::remove(qEnvironmentVariable("CROW_MENUS_FILE"));
     // Every window offers the Omarchy Toggle-menu row on first launch; these
     // suites must never edit the real desktop's menu or bindings.
     qputenv("OMANTA_SWITCH", "/nonexistent/omanta-switch");
@@ -1479,6 +1482,147 @@ void TestQmlViews::copyPathPutsSelectionOnClipboard()
     QVERIFY(entry);
     QVERIFY(!entry->isEnabled());
     QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+}
+
+// crow-files: menus.toml rearranges the real context menu: an item hidden,
+// one moved and renamed, two grouped in a submenu, and the owner's own
+// command, which runs on the filtered selection only. Taking the lines out
+// brings omanta's menu straight back.
+void TestQmlViews::crowMenusRearrangeTheContextMenu()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
+    const QString menusFile = qEnvironmentVariable("CROW_MENUS_FILE");
+    QVERIFY2(!menusFile.isEmpty(), "CROW_MENUS_FILE is set by crow/CMakeLists.txt");
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+    const QString a = tree.writeFile("work/a.txt");
+    const QString b = tree.writeFile("work/b.txt");
+    tree.writeFile("work/c.jpg");
+    const QString out = config.filePath("ran.txt");
+
+    const auto writeMenus = [&](const QByteArray &text) {
+        QFile f(menusFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(text);
+    };
+    // The command, as the owner would type it in a TOML literal string:
+    //   sh -c 'printf "%s\n" "$@" > OUT' sh %f
+    const QByteArray command = "sh -c 'printf \"%s\\n\" \"$@\" > " + out.toUtf8() + "' sh %f";
+    writeMenus("[[menu.file.items]]\nbuiltin = \"copy-path\"\nhidden = true\n\n"
+               "[[menu.file.items]]\nbuiltin = \"paste\"\nafter = \"open\"\nlabel = \"Paste Here\"\n\n"
+               "[[menu.file.items]]\nsubmenu = \"Send\"\nitems = [ { builtin = \"move-to\" }, { builtin = \"copy-to\" } ]\n\n"
+               "[[menu.file.items]]\nlabel = \"Record names\"\ncommand = '''" + command + "'''\n"
+               "when = { extension = \"txt\" }\n");
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    auto *menus = platform.property("crowMenus").value<QObject *>();
+    QVERIFY(menus);
+    auto cleanUp = qScopeGuard([&] { writeMenus(""); });
+    // An engine made by an earlier test picks the file up after the
+    // watcher's short pause.
+    QTest::qWait(400);
+    QVERIFY2(menus->property("problem").toString().isEmpty(), qPrintable(menus->property("problem").toString()));
+    application.openWindow(tree.filePath("work"));
+    QObject *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = child;
+            break;
+        }
+    }
+    QVERIFY(window);
+    auto *tab = qobject_cast<QQuickItem *>(window->property("currentTab").value<QObject *>());
+    QVERIFY(tab);
+    QTRY_VERIFY(findFileRow(tab, a));
+    QTRY_VERIFY(findFileRow(tab, b));
+    QObject *menu = nullptr;
+    for (QObject *child : window->findChildren<QObject *>()) {
+        if (child->objectName() == QLatin1String("contextMenu"))
+            menu = child;
+    }
+    QVERIFY(menu);
+
+    // The shown entries' texts, top level (separators as "|").
+    const auto entries = [menu]() {
+        QStringList texts;
+        QList<QQuickItem *> items;
+        const int count = menu->property("count").toInt();
+        for (int i = 0; i < count; ++i) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+            if (!item || !item->isVisible() || item->height() == 0)
+                continue;
+            const QVariant text = item->property("text");
+            texts << (text.isValid() ? text.toString() : QStringLiteral("|"));
+            items << item;
+        }
+        return std::make_pair(texts, items);
+    };
+    const auto openMenu = [&]() {
+        QVERIFY(QMetaObject::invokeMethod(menu, "popup"));
+        QTRY_VERIFY(menu->property("opened").toBool());
+    };
+    const auto closeMenu = [&]() {
+        QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+        QTRY_VERIFY(!menu->property("visible").toBool());
+    };
+
+    QVERIFY(QMetaObject::invokeMethod(tab, "selectAll"));
+    openMenu();
+    const auto [texts, items] = entries();
+    const QString all = texts.join(QLatin1String(", "));
+    QVERIFY2(texts.size() > 5, qPrintable(all));
+    QCOMPARE(texts.at(0), QStringLiteral("Open"));
+    QCOMPARE(texts.at(1), QStringLiteral("Paste Here"));
+    QVERIFY2(!texts.contains(QStringLiteral("Copy Path")), qPrintable(all));
+    QVERIFY2(!texts.contains(QStringLiteral("Move to…")), qPrintable(all));
+    QVERIFY2(texts.contains(QStringLiteral("Send")), qPrintable(all));
+    for (qsizetype i = 1; i < texts.size(); ++i)
+        QVERIFY2(!(texts.at(i) == QLatin1String("|") && texts.at(i - 1) == QLatin1String("|")), qPrintable(all));
+    QVERIFY2(texts.first() != QLatin1String("|") && texts.last() != QLatin1String("|"), qPrintable(all));
+    const qsizetype at = texts.indexOf(QStringLiteral("Record names"));
+    QVERIFY2(at >= 0, qPrintable(all));
+    // Run it: only the two .txt files, not the .jpg.
+    QVERIFY(QMetaObject::invokeMethod(items.at(at), "click"));
+    QTRY_VERIFY([&] {
+        QFile f(out);
+        return f.open(QIODevice::ReadOnly) && f.readAll() == (a + QLatin1Char('\n') + b + QLatin1Char('\n')).toUtf8();
+    }());
+    QTRY_VERIFY(!menu->property("visible").toBool());
+
+    // Only the .jpg selected: the filtered command isn't offered.
+    QVERIFY(QMetaObject::invokeMethod(tab, "selectOnly", Q_ARG(QVariant, QStringLiteral("c.jpg"))));
+    openMenu();
+    QVERIFY(!entries().first.contains(QStringLiteral("Record names")));
+    closeMenu();
+
+    // Taking the lines out restores omanta's menu exactly.
+    writeMenus("");
+    QVERIFY(QMetaObject::invokeMethod(tab, "selectAll"));
+    QTest::qWait(300); // the file watcher's pause
+    openMenu();
+    const QStringList restored = entries().first;
+    const QString again = restored.join(QLatin1String(", "));
+    QCOMPARE(restored.at(1), QStringLiteral("Open With"));
+    QVERIFY2(restored.indexOf(QStringLiteral("Copy Path")) == restored.indexOf(QStringLiteral("Copy")) + 1, qPrintable(again));
+    QVERIFY2(restored.indexOf(QStringLiteral("Paste")) == restored.indexOf(QStringLiteral("Copy Path")) + 1, qPrintable(again));
+    QVERIFY2(restored.indexOf(QStringLiteral("Move to…")) == restored.indexOf(QStringLiteral("Paste")) + 1, qPrintable(again));
+    QVERIFY(!restored.contains(QStringLiteral("Send")));
+    QVERIFY(!restored.contains(QStringLiteral("Record names")));
+    closeMenu();
 }
 
 void TestQmlViews::thumbnailsFollowInPlaceEdits()

@@ -517,6 +517,18 @@ FocusScope {
         return chosen;
     }
 
+    // crow-files: what a menu is opened on (menus.toml conditions), with the
+    // types the listing already has: nothing here touches the files.
+    function crowSelection() {
+        const items = [];
+        for (let row = 0; row < files.count; ++row) {
+            if (isSelected(files.valueAt(row, "name")))
+                items.push({ path: actionPathAt(row), isDir: !!files.valueAt(row, "isDir"),
+                             contentType: files.valueAt(row, "contentType") || "" });
+        }
+        return items;
+    }
+
     // What the batch rename dialog works from: the selected rows with the
     // fields name generation needs, in display order.
     function selectedItems() {

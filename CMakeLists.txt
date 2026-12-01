@@ -84,7 +84,7 @@ set(OMANTA_SOURCES
     src/UserActions.h
 )
 
-set_source_files_properties(qml/Colors.qml qml/DragDrop.qml qml/Sizes.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE) # crow-files: Sizes
+set_source_files_properties(qml/Colors.qml qml/DragDrop.qml qml/Sizes.qml qml/CrowMenus.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE) # crow-files: Sizes
 
 set(OMANTA_QML_FILES
     qml/Main.qml
@@ -116,6 +116,7 @@ set(OMANTA_QML_FILES
     qml/Sizes.qml # crow-files: size tokens
     qml/CrowOverlay.qml # crow-files: zoom percentage, settings notice
     qml/SidebarResizer.qml # crow-files: drag the sidebar's edge
+    qml/CrowMenus.qml # crow-files: menus.toml
 )
 
 qt_add_executable(omanta src/main.cpp ${OMANTA_SOURCES})

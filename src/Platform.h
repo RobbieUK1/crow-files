@@ -18,12 +18,15 @@ class Platform : public QObject
     Q_PROPERTY(int crowStatusRevision READ crowStatusRevision NOTIFY crowStatusChanged)
     // crow-files: zoom and the other look settings (crow/app/Appearance.h).
     Q_PROPERTY(QObject *crowAppearance READ crowAppearance CONSTANT)
+    // crow-files: menus.toml (crow/app/MenuLayout.h).
+    Q_PROPERTY(QObject *crowMenus READ crowMenus CONSTANT)
 
 public:
     explicit Platform(QObject *parent = nullptr);
     int crowStatusRevision() const { return m_crowStatusRevision; } // crow-files
     Q_INVOKABLE QVariantMap crowStatus(const QString &location) const; // crow-files
     QObject *crowAppearance() const; // crow-files
+    QObject *crowMenus() const; // crow-files
 
     Q_INVOKABLE QString homePath() const;
     Q_INVOKABLE QString parentPath(const QString &path) const;
