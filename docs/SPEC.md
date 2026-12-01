@@ -275,6 +275,7 @@ Each phase ends in something usable. Don't start a phase until the previous one'
 2. **Slow-storage browsing** (about 2–3 weeks)
    - Hand-off to the service, offline handling, the freeze check, network-safe copies, sidebar indicators.
    - Done when: browsing the Drive mount and NAS never freezes, and an unplugged NAS shows as offline with thumbnails still visible.
+   - *Passed 2026-12-01:* the owner unplugged the real NAS with r61 installed; it showed as offline, its folders kept their thumbnails, and nothing froze.
 3. **Zoom and theming** (about 2–3 weeks)
    - Text-and-icon zoom everywhere, per-area tuning, size tokens, Crow themes, token overrides, contrast safety.
    - Done when: every window looks right from 50% to 300%, and theme switching still restyles live.
