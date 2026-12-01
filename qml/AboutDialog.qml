@@ -7,7 +7,10 @@ Dialog {
     id: root
 
     anchors.centerIn: Overlay.overlay
-    width: 360
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    height: Sizes.fitValue(implicitHeight, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files: fits the window
+    width: Sizes.fit(360, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
     modal: true
     // Nothing to lose here, so a click on the dimmed window closes it too.
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -18,14 +21,14 @@ Dialog {
 
     Column {
         width: parent.width
-        spacing: 6
-        topPadding: 10
-        bottomPadding: 10
+        spacing: Sizes.px(6)
+        topPadding: Sizes.px(10)
+        bottomPadding: Sizes.px(10)
 
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             source: Colors.tint("image://fileicon/folder", Colors.accent)
-            sourceSize: Qt.size(64, 64)
+            sourceSize: Qt.size(Sizes.px(64), Sizes.px(64))
         }
 
         Text {
@@ -33,7 +36,7 @@ Dialog {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Crow Files") // crow-files: fork name
             color: Colors.text
-            font.pixelSize: 20
+            font.pixelSize: Sizes.text(20)
             font.bold: true
         }
 
@@ -42,7 +45,7 @@ Dialog {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Based on omanta %1").arg(Qt.application.version) // crow-files
             color: Colors.textDim
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
         }
 
         // crow-files: credit the original author, linked to their GitHub.
@@ -52,7 +55,7 @@ Dialog {
             text: qsTr("omanta by <a href=\"https://github.com/28allday\">28allday</a>")
             linkColor: Colors.accent
             color: Colors.textDim
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
             onLinkActivated: (link) => Qt.openUrlExternally(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -62,7 +65,7 @@ Dialog {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("A native file manager for Omarchy.")
             color: Colors.textDim
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
         }
     }
 }

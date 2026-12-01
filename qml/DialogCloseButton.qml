@@ -14,10 +14,10 @@ ToolbarButton {
     parent: dialog.contentItem ? dialog.contentItem.parent : null
     anchors.top: parent ? parent.top : undefined
     anchors.right: parent ? parent.right : undefined
-    anchors.margins: 6
+    anchors.margins: Sizes.px(6)
     z: 10
     symbol: "✕"
-    symbolSize: 13
+    symbolSize: Sizes.px(13)
     tip: qsTr("Close")
     onTriggered: dialog.close()
 }

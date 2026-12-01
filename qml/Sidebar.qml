@@ -62,7 +62,7 @@ Rectangle {
         return row !== null && row.bookmark === true;
     }
 
-    implicitWidth: 200
+    implicitWidth: Sizes.px(200)
     color: Colors.chrome
 
     PlacesModel {
@@ -148,10 +148,10 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: opsArea.top
-        anchors.topMargin: 6
-        anchors.bottomMargin: 6
-        anchors.leftMargin: 6
-        anchors.rightMargin: 6
+        anchors.topMargin: Sizes.px(6)
+        anchors.bottomMargin: Sizes.px(6)
+        anchors.leftMargin: Sizes.px(6)
+        anchors.rightMargin: Sizes.px(6)
         clip: true
         model: places
         boundsBehavior: Flickable.StopAtBounds
@@ -165,14 +165,14 @@ Rectangle {
             required property string section
 
             width: list.width
-            height: section === "Places" ? 4 : 15
+            height: section === "Places" ? Sizes.px(4) : Sizes.px(15)
 
             Rectangle {
                 visible: parent.section !== "Places"
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
-                width: list.width - 16
-                height: 1
+                width: list.width - Sizes.px(16)
+                height: Sizes.px(1)
                 color: Colors.border
             }
         }
@@ -221,7 +221,7 @@ Rectangle {
             // own x, so the 6px inset on each side lives on the view instead.
             width: list.width
             visible: !(root.picker && location === "trash:///")
-            height: visible ? 30 : 0
+            height: visible ? Sizes.px(30) : 0
             // Only the bookmarks are live while reordering.
             opacity: root.reorderMode && !bookmark ? 0.4 : 1
 
@@ -293,7 +293,7 @@ Rectangle {
                 // The placeholder is outlined so it reads as a slot, not a place.
                 border.color: outlined ? Colors.accent
                             : row.placeholder ? Colors.border : "transparent"
-                border.width: outlined || row.placeholder ? 1 : 0
+                border.width: outlined || row.placeholder ? Sizes.px(1) : 0
 
                 Drag.active: row.held
                 Drag.source: row
@@ -339,28 +339,28 @@ Rectangle {
                     id: icon
 
                     anchors.left: parent.left
-                    anchors.leftMargin: 8
+                    anchors.leftMargin: Sizes.px(8)
                     anchors.verticalCenter: parent.verticalCenter
                     source: Colors.tint(row.iconSource,
                                         row.current ? Colors.selectionText
                                         : row.placeholder && rowDrop.containsDrag ? Colors.accent
                                         : Colors.textDim)
-                    sourceSize: Qt.size(16, 16)
+                    sourceSize: Qt.size(Sizes.px(16), Sizes.px(16))
                     opacity: row.mountable ? 0.6 : 1
                 }
 
                 Text {
                     textFormat: Text.PlainText
                     anchors.left: icon.right
-                    anchors.leftMargin: 8
+                    anchors.leftMargin: Sizes.px(8)
                     anchors.right: crowBadge.visible ? crowBadge.left
                                  : ejectButton.visible ? ejectButton.left : parent.right
-                    anchors.rightMargin: 6
+                    anchors.rightMargin: Sizes.px(6)
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.name
                     color: row.current ? Colors.selectionText
                          : row.mountable || row.placeholder ? Colors.textDim : Colors.text
-                    font.pixelSize: 13
+                    font.pixelSize: Sizes.text(13)
                     elide: Text.ElideRight
                 }
 
@@ -374,14 +374,14 @@ Rectangle {
                                                   ? Platform.crowStatus(row.location) : ({})
                     textFormat: Text.PlainText
                     anchors.right: ejectButton.visible ? ejectButton.left : parent.right
-                    anchors.rightMargin: ejectButton.visible ? 6 : 8
+                    anchors.rightMargin: ejectButton.visible ? Sizes.px(6) : Sizes.px(8)
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text !== "" && !row.placeholder
                     text: status.badge || ""
                     color: status.level === "offline" ? Colors.error
                          : row.current ? Colors.selectionText : Colors.textDim
                     opacity: status.level === "ok" ? 0.6 : 1
-                    font.pixelSize: 11
+                    font.pixelSize: Sizes.text(11)
 
                     HoverHandler { id: crowBadgeHover }
                     ToolTip.visible: crowBadgeHover.hovered && (crowBadge.status.tooltip || "") !== ""
@@ -394,17 +394,17 @@ Rectangle {
                     id: ejectButton
 
                     anchors.right: parent.right
-                    anchors.rightMargin: 8
+                    anchors.rightMargin: Sizes.px(8)
                     anchors.verticalCenter: parent.verticalCenter
                     visible: row.ejectable
                     text: "⏏"
                     color: ejectMouse.containsMouse ? Colors.accent : Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
 
                     MouseArea {
                         id: ejectMouse
                         anchors.fill: parent
-                        anchors.margins: -6
+                        anchors.margins: Sizes.px(-6)
                         hoverEnabled: true
                         onClicked: places.eject(row.index)
                     }
@@ -417,7 +417,7 @@ Rectangle {
                 id: rowMouse
 
                 anchors.fill: parent
-                anchors.rightMargin: row.ejectable ? 24 : 0
+                anchors.rightMargin: row.ejectable ? Sizes.px(24) : 0
                 // The placeholder is a drop target only; a click does nothing.
                 enabled: !row.placeholder
                 hoverEnabled: !row.placeholder
@@ -500,9 +500,9 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: 1 // stay clear of the separating hairline
+        anchors.rightMargin: Sizes.px(1) // stay clear of the separating hairline
         visible: !root.picker && (hasOps || linger || opsPopover.visible)
-        height: visible ? opsColumn.height + 14 : 0
+        height: visible ? opsColumn.height + Sizes.px(14) : 0
 
         Timer {
             id: opsLinger
@@ -512,7 +512,7 @@ Rectangle {
 
         Rectangle {
             anchors.fill: parent
-            anchors.topMargin: 1
+            anchors.topMargin: Sizes.px(1)
             color: opsPopover.visible ? Colors.selection
                  : opsMouse.containsMouse ? Colors.hover : "transparent"
         }
@@ -521,7 +521,7 @@ Rectangle {
         Rectangle {
             id: attentionWash
             anchors.fill: parent
-            anchors.topMargin: 1
+            anchors.topMargin: Sizes.px(1)
             color: Colors.accent
             opacity: 0
         }
@@ -543,7 +543,7 @@ Rectangle {
         Rectangle {
             anchors.top: parent.top
             width: parent.width
-            height: 1
+            height: Sizes.px(1)
             color: Colors.border
         }
 
@@ -552,22 +552,22 @@ Rectangle {
 
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
+            anchors.leftMargin: Sizes.px(10)
+            anchors.rightMargin: Sizes.px(10)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 3
+            spacing: Sizes.px(3)
 
             // The drained state: full pie, past-tense line, then gone.
             Row {
                 visible: !opsArea.hasOps
-                spacing: 8
+                spacing: Sizes.px(8)
                 OpsPie { fraction: 1; done: true }
                 Text {
                     textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Operations complete")
                     color: Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                 }
             }
 
@@ -578,7 +578,7 @@ Rectangle {
                     required property var modelData
 
                     width: opsColumn.width
-                    spacing: 8
+                    spacing: Sizes.px(8)
 
                     OpsPie {
                         fraction: modelData.state === "running" ? modelData.progress : 0
@@ -588,10 +588,10 @@ Rectangle {
                     Text {
                         textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 22
+                        width: parent.width - Sizes.px(22)
                         text: modelData.shortStatus
                         color: modelData.state === "running" ? Colors.text : Colors.textDim
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                         elide: Text.ElideMiddle
                     }
                 }
@@ -616,10 +616,10 @@ Rectangle {
         Popup {
             id: opsPopover
 
-            x: 6
-            y: -height - 8
-            width: 340
-            padding: 14
+            x: Sizes.px(6)
+            y: -height - Sizes.px(8)
+            width: Sizes.px(340)
+            padding: Sizes.px(14)
             // Take the keyboard while open, like a GTK popover: without
             // focus, CloseOnEscape never fires and Escape cannot reach it —
             // the popover became unclosable from the keyboard and the window
@@ -630,19 +630,19 @@ Rectangle {
             background: Rectangle {
                 color: Colors.chrome
                 border.color: Colors.border
-                border.width: 1
+                border.width: Sizes.line
                 radius: Colors.radius
             }
 
             contentItem: Column {
-                spacing: 12
+                spacing: Sizes.px(12)
 
                 Text {
                     textFormat: Text.PlainText
                     visible: FileOperations.operations.length === 0
                     text: qsTr("All operations complete")
                     color: Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                 }
 
                 Repeater {
@@ -651,21 +651,21 @@ Rectangle {
                     Column {
                         required property var modelData
 
-                        width: 340 - 28
-                        spacing: 4
+                        width: Sizes.px(340) - Sizes.px(28)
+                        spacing: Sizes.px(4)
 
                         Row {
                             width: parent.width
-                            spacing: 6
+                            spacing: Sizes.px(6)
 
                             Text {
                                 textFormat: Text.PlainText
-                                width: parent.width - 22
+                                width: parent.width - Sizes.px(22)
                                 text: modelData.state === "queued"
                                       ? modelData.label + qsTr(" — waiting")
                                       : modelData.label
                                 color: Colors.text
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
                                 elide: Text.ElideRight
                             }
 
@@ -676,12 +676,12 @@ Rectangle {
                                 text: "✕"
                                 color: cancelOneMouse.containsMouse
                                        ? Colors.text : Colors.textDim
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
 
                                 MouseArea {
                                     id: cancelOneMouse
                                     anchors.fill: parent
-                                    anchors.margins: -4
+                                    anchors.margins: Sizes.px(-4)
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: FileOperations.cancelOperation(modelData.id)
@@ -691,15 +691,15 @@ Rectangle {
 
                         Rectangle {
                             width: parent.width
-                            height: 4
-                            radius: 2
+                            height: Sizes.px(4)
+                            radius: Sizes.px(2)
                             color: Colors.border
                             visible: modelData.state === "running"
 
                             Rectangle {
                                 width: parent.width * modelData.progress
                                 height: parent.height
-                                radius: 2
+                                radius: Sizes.px(2)
                                 color: Colors.accent
                             }
                         }
@@ -712,7 +712,7 @@ Rectangle {
                             width: parent.width
                             text: modelData.detail || ""
                             color: Colors.textDim
-                            font.pixelSize: 11
+                            font.pixelSize: Sizes.text(11)
                             elide: Text.ElideMiddle
                         }
 
@@ -729,7 +729,7 @@ Rectangle {
                             width: parent.width
                             text: line
                             color: Colors.textDim
-                            font.pixelSize: 11
+                            font.pixelSize: Sizes.text(11)
                             elide: Text.ElideRight
                         }
                     }
@@ -778,7 +778,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: 1
+        width: Sizes.px(1)
         color: Colors.border
     }
 }

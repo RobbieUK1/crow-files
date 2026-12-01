@@ -84,7 +84,7 @@ set(OMANTA_SOURCES
     src/UserActions.h
 )
 
-set_source_files_properties(qml/Colors.qml qml/DragDrop.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Colors.qml qml/DragDrop.qml qml/Sizes.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE) # crow-files: Sizes
 
 set(OMANTA_QML_FILES
     qml/Main.qml
@@ -113,6 +113,8 @@ set(OMANTA_QML_FILES
     qml/CredentialDialog.qml
     qml/PropertiesDialog.qml
     qml/Colors.qml
+    qml/Sizes.qml # crow-files: size tokens
+    qml/CrowOverlay.qml # crow-files: zoom percentage, settings notice
 )
 
 qt_add_executable(omanta src/main.cpp ${OMANTA_SOURCES})

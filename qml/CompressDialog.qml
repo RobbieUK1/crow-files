@@ -9,7 +9,10 @@ Dialog {
     id: root
 
     anchors.centerIn: Overlay.overlay
-    width: 460
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    height: Sizes.fitValue(implicitHeight, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files: fits the window
+    width: Sizes.fit(460, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
     modal: true
     closePolicy: Popup.CloseOnEscape
 
@@ -87,34 +90,34 @@ Dialog {
 
     Column {
         width: parent.width
-        spacing: 12
+        spacing: Sizes.px(12)
 
         Text {
             textFormat: Text.PlainText
             text: qsTr("Compress Files and Folders")
             color: Colors.text
-            font.pixelSize: 15
+            font.pixelSize: Sizes.text(15)
             font.bold: true
         }
 
         Column {
             width: parent.width
-            spacing: 4
+            spacing: Sizes.px(4)
 
             Text {
                 textFormat: Text.PlainText
                 text: qsTr("Archive Name")
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
             }
 
             Row {
                 width: parent.width
-                spacing: 6
+                spacing: Sizes.px(6)
 
                 TextField {
                     id: nameField
-                    width: parent.width - extensionLabel.width - 6
+                    width: parent.width - extensionLabel.width - Sizes.px(6)
                     color: Colors.text
                     selectByMouse: true
                     placeholderText: qsTr("archive")
@@ -126,7 +129,7 @@ Dialog {
                     id: extensionLabel
                     text: root.formats[root.formatIndex].extension
                     color: Colors.textDim
-                    font.pixelSize: 13
+                    font.pixelSize: Sizes.text(13)
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -134,13 +137,13 @@ Dialog {
 
         Column {
             width: parent.width
-            spacing: 2
+            spacing: Sizes.px(2)
 
             Text {
                 textFormat: Text.PlainText
                 text: qsTr("Compression Method")
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
             }
 
             // Radios rather than Nautilus's combo row: three options do not
@@ -162,21 +165,21 @@ Dialog {
                 width: parent.width
                 text: root.formats[root.formatIndex].note
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
                 wrapMode: Text.WordWrap
             }
         }
 
         Column {
             width: parent.width
-            spacing: 4
+            spacing: Sizes.px(4)
             visible: root.wantsPassword
 
             Text {
                 textFormat: Text.PlainText
                 text: qsTr("Password")
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
             }
 
             TextField {
@@ -195,7 +198,7 @@ Dialog {
             visible: root.problem !== ""
             text: root.problem
             color: Colors.error
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
         }
     }
 }

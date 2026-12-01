@@ -17,7 +17,10 @@ Dialog {
     signal accepted_(string text)
 
     anchors.centerIn: Overlay.overlay
-    width: 420
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    height: Sizes.fitValue(implicitHeight, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files: fits the window
+    width: Sizes.fit(420, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
     modal: true
     standardButtons: Dialog.Ok | Dialog.Cancel
     closePolicy: Popup.CloseOnEscape
@@ -39,13 +42,13 @@ Dialog {
 
     Column {
         width: parent.width
-        spacing: 10
+        spacing: Sizes.px(10)
 
         Text {
             textFormat: Text.PlainText
             text: root.prompt
             color: Colors.text
-            font.pixelSize: 13
+            font.pixelSize: Sizes.text(13)
         }
 
         TextField {

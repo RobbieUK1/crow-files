@@ -13,7 +13,10 @@ Dialog {
     signal confirmed()
 
     anchors.centerIn: Overlay.overlay
-    width: 440
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    height: Sizes.fitValue(implicitHeight, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files: fits the window
+    width: Sizes.fit(440, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
     modal: true
     closePolicy: Popup.CloseOnEscape
 
@@ -30,14 +33,14 @@ Dialog {
 
     Column {
         width: parent.width
-        spacing: 8
+        spacing: Sizes.px(8)
 
         Text {
             textFormat: Text.PlainText
             width: parent.width
             text: root.message
             color: Colors.text
-            font.pixelSize: 14
+            font.pixelSize: Sizes.text(14)
             wrapMode: Text.WordWrap
         }
 
@@ -47,7 +50,7 @@ Dialog {
             visible: root.detail !== ""
             text: root.detail
             color: Colors.textDim
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
             wrapMode: Text.WordWrap
         }
     }

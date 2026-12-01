@@ -9,8 +9,10 @@ Dialog {
     id: root
 
     anchors.centerIn: Overlay.overlay
-    width: 560
-    height: Math.min(640, Overlay.overlay ? Overlay.overlay.height - 80 : 640)
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    width: Sizes.fit(560, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
+    height: Math.min(Sizes.px(640), Overlay.overlay ? Overlay.overlay.height - Sizes.px(80) : Sizes.px(640))
     modal: true
     // Nothing to lose here, so a click on the dimmed window closes it too.
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -57,7 +59,7 @@ Dialog {
 
         Column {
             width: parent.width
-            spacing: 4
+            spacing: Sizes.px(4)
 
             Repeater {
                 model: root.groups
@@ -65,16 +67,16 @@ Dialog {
                 Column {
                     required property var modelData
                     width: parent.width
-                    spacing: 2
+                    spacing: Sizes.px(2)
 
                     Text {
                         textFormat: Text.PlainText
                         text: modelData.name
                         color: Colors.text
-                        font.pixelSize: 14
+                        font.pixelSize: Sizes.text(14)
                         font.bold: true
-                        topPadding: 10
-                        bottomPadding: 4
+                        topPadding: Sizes.px(10)
+                        bottomPadding: Sizes.px(4)
                     }
 
                     Repeater {
@@ -83,14 +85,14 @@ Dialog {
                         Row {
                             required property var modelData
                             width: parent.width
-                            spacing: 10
+                            spacing: Sizes.px(10)
 
                             Text {
                                 textFormat: Text.PlainText
-                                width: 220
+                                width: Sizes.px(220)
                                 text: modelData[0]
                                 color: Colors.accent
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
                                 font.family: "monospace"
                             }
 
@@ -98,14 +100,14 @@ Dialog {
                                 textFormat: Text.PlainText
                                 text: modelData[1]
                                 color: Colors.textDim
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
                             }
                         }
                     }
                 }
             }
 
-            Item { width: 1; height: 8 }
+            Item { width: Sizes.px(1); height: Sizes.px(8) }
         }
     }
 }

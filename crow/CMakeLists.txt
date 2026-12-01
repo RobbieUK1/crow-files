@@ -115,6 +115,8 @@ endif()
 # The app's side: Drive and NAS thumbnails come from crow-thumbd (linked
 # into omanta; hooked in from src/main.cpp and src/ThumbnailProvider.*).
 add_library(crow_app STATIC
+    app/Appearance.cpp
+    app/Appearance.h
     app/AppHealth.cpp
     app/AppHealth.h
     app/ThumbHandoff.cpp
@@ -136,8 +138,14 @@ add_library(crow_app STATIC
 )
 set_target_properties(crow_app PROPERTIES AUTOMOC ON)
 target_include_directories(crow_app PUBLIC app ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus PkgConfig::GIO)
+target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus PkgConfig::GIO tomlplusplus::tomlplusplus)
 target_link_libraries(omanta PRIVATE crow_app)
+if(OMANTA_BUILD_TESTS)
+    crow_test(tst_appearance)
+    target_link_libraries(tst_appearance PRIVATE crow_app)
+    set_target_properties(tst_appearance PROPERTIES AUTOMOC ON)
+    set_tests_properties(tst_appearance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 # omanta's own tests compile the hooked files too (src/DirectoryModel.cpp,
 # src/Application.cpp, src/Platform.cpp, src/FileEntry.cpp, src/FileOperations*.cpp):
 # link the fork's side into each one that does.
@@ -205,4 +213,19 @@ if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
     add_dependencies(tst_netcopy crow-slowfs)
     add_test(NAME tst_netcopy COMMAND tst_netcopy)
     set_tests_properties(tst_netcopy PROPERTIES TIMEOUT 120 ENVIRONMENT "GIO_USE_VFS=local;GIO_USE_VOLUME_MONITOR=unix")
+endif()
+
+# Every test that runs the app's code reads its look settings from a file in
+# the build folder, never ~/.config/crow-files/settings.toml.
+if(OMANTA_BUILD_TESTS)
+    get_property(_omanta_tests DIRECTORY ${CMAKE_SOURCE_DIR}/tests PROPERTY TESTS)
+    foreach(_t IN LISTS _omanta_tests)
+        set_property(TEST ${_t} DIRECTORY ${CMAKE_SOURCE_DIR}/tests APPEND PROPERTY ENVIRONMENT
+                     "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml")
+    endforeach()
+    get_property(_crow_tests DIRECTORY PROPERTY TESTS)
+    foreach(_t IN LISTS _crow_tests)
+        set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
+                     "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml")
+    endforeach()
 endif()

@@ -13,8 +13,10 @@ Dialog {
     id: root
 
     anchors.centerIn: Overlay.overlay
-    width: 560
-    height: Math.min(640, Overlay.overlay ? Overlay.overlay.height - 80 : 640)
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    width: Sizes.fit(560, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
+    height: Math.min(Sizes.px(640), Overlay.overlay ? Overlay.overlay.height - Sizes.px(80) : Sizes.px(640))
     modal: true
     // Nothing to lose here, so a click on the dimmed window closes it too.
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -23,20 +25,20 @@ Dialog {
     // contentItem (a ScrollView here and there) before it lifts itself out.
     readonly property Item closeButton: DialogCloseButton { dialog: root }
     title: qsTr("Preferences")
-    padding: 24
+    padding: Sizes.px(24)
     // Keep the cards centred while leaving room for the bar in the margin.
     leftPadding: rightPadding
-    rightPadding: Math.max(24, scroller.ScrollBar.vertical.width + 12)
-    topPadding: 12
+    rightPadding: Math.max(Sizes.px(24), scroller.ScrollBar.vertical.width + Sizes.px(12))
+    topPadding: Sizes.px(12)
 
-    readonly property int controlWidth: 190
+    readonly property int controlWidth: Sizes.px(190)
 
     background: Rectangle {
         // Keep Preferences readable even when the main window uses a
         // translucent background.
         color: Qt.alpha(Colors.chrome, 1)
         border.color: Colors.border
-        border.width: 1
+        border.width: Sizes.line
         radius: Colors.radius
     }
 
@@ -44,11 +46,11 @@ Dialog {
         text: root.title
         textFormat: Text.PlainText
         color: Colors.text
-        font.pixelSize: 16
+        font.pixelSize: Sizes.text(16)
         font.bold: true
         leftPadding: root.leftPadding
         rightPadding: root.rightPadding
-        topPadding: 18
+        topPadding: Sizes.px(18)
     }
 
     onAboutToShow: {
@@ -133,27 +135,27 @@ Dialog {
         property string label: ""
 
         width: parent.width
-        height: 52
+        height: Sizes.px(52)
         radius: Colors.radius
         // The view tone on the chrome dialog, same as the location pill —
         // chrome-on-chrome made the cards invisible.
         color: Qt.alpha(Colors.window, 1)
         border.color: Colors.border
-        border.width: 1
+        border.width: Sizes.line
 
         RowLayout {
             id: rowLayout
             anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            spacing: 8
+            anchors.leftMargin: Sizes.px(14)
+            anchors.rightMargin: Sizes.px(14)
+            spacing: Sizes.px(8)
 
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: label
                 color: Colors.text
-                font.pixelSize: 13
+                font.pixelSize: Sizes.text(13)
                 elide: Text.ElideRight
             }
         }
@@ -163,38 +165,38 @@ Dialog {
         Layout.minimumWidth: root.controlWidth
         Layout.preferredWidth: root.controlWidth
         Layout.maximumWidth: root.controlWidth
-        implicitHeight: 32
-        font.pixelSize: 13
+        implicitHeight: Sizes.px(32)
+        font.pixelSize: Sizes.text(13)
     }
 
     component PrefSwitch: Switch {
         // Align the visible indicator with the dropdowns' right edge.
         padding: 0
-        leftPadding: 12
+        leftPadding: Sizes.px(12)
         spacing: 0
-        implicitHeight: 32
+        implicitHeight: Sizes.px(32)
 
         // Nautilus's switch: a pill that fills with the accent when on, a
         // round knob that slides across. The stock indicator was two grey
         // squares that read the same on or off on a dark palette.
         indicator: Rectangle {
-            implicitWidth: 44
-            implicitHeight: 24
+            implicitWidth: Sizes.px(44)
+            implicitHeight: Sizes.px(24)
             x: parent.width - width
             y: (parent.height - height) / 2
             radius: height / 2
             color: parent.checked ? Colors.accent : Colors.hover
             border.color: parent.checked ? Colors.accent : Colors.border
-            border.width: 1
+            border.width: Sizes.line
 
             Behavior on color { ColorAnimation { duration: 120 } }
 
             Rectangle {
-                width: 18
-                height: 18
-                radius: 9
+                width: Sizes.px(18)
+                height: Sizes.px(18)
+                radius: Sizes.px(9)
                 y: (parent.height - height) / 2
-                x: parent.parent.checked ? parent.width - width - 3 : 3
+                x: parent.parent.checked ? parent.width - width - Sizes.px(3) : Sizes.px(3)
                 color: parent.parent.checked ? "#ffffff" : Colors.text
 
                 Behavior on x { NumberAnimation { duration: 120 } }
@@ -206,18 +208,18 @@ Dialog {
         width: parent.width
         textFormat: Text.PlainText
         color: Colors.text
-        font.pixelSize: 14
+        font.pixelSize: Sizes.text(14)
         font.bold: true
-        topPadding: 16
+        topPadding: Sizes.px(16)
     }
 
     component SectionCaption: Text {
         width: parent.width
         textFormat: Text.PlainText
         color: Colors.textDim
-        font.pixelSize: 12
+        font.pixelSize: Sizes.text(12)
         wrapMode: Text.WordWrap
-        bottomPadding: 4
+        bottomPadding: Sizes.px(4)
     }
 
     contentItem: ScrollView {
@@ -229,13 +231,13 @@ Dialog {
         // Place the bar outside the clipped content, within the dialog's
         // right margin. The cards then have equal space on both sides.
         ScrollBar.vertical.parent: scroller.parent
-        ScrollBar.vertical.x: scroller.x + scroller.width + 6
+        ScrollBar.vertical.x: scroller.x + scroller.width + Sizes.px(6)
         ScrollBar.vertical.y: scroller.y
         ScrollBar.vertical.height: scroller.height
 
         Column {
             width: scroller.availableWidth
-            spacing: 8
+            spacing: Sizes.px(8)
 
             SectionTitle { text: qsTr("General"); topPadding: 0 }
 
@@ -343,7 +345,7 @@ Dialog {
                     required property var modelData
                     readonly property bool hasOption: modelData.optionValues.length > 0
                     width: parent.width
-                    spacing: 8
+                    spacing: Sizes.px(8)
 
                     PrefRow {
                         label: actionCard.modelData.name
@@ -444,7 +446,7 @@ Dialog {
                 radius: Colors.radius
                 color: Qt.alpha(Colors.window, 1)
                 border.color: Colors.border
-                border.width: 1
+                border.width: Sizes.line
 
                 Column {
                     id: dateColumn
@@ -454,21 +456,21 @@ Dialog {
                         id: dateSimple
                         width: parent.width
                         text: qsTr("Simple")
-                        font.pixelSize: 13
-                        leftPadding: 14
-                        rightPadding: 14
-                        topPadding: 10
-                        bottomPadding: dateSimpleExample.implicitHeight + 10
+                        font.pixelSize: Sizes.text(13)
+                        leftPadding: Sizes.px(14)
+                        rightPadding: Sizes.px(14)
+                        topPadding: Sizes.px(10)
+                        bottomPadding: dateSimpleExample.implicitHeight + Sizes.px(10)
                         onToggled: if (checked) Settings.dateTimeFormat = "simple"
 
                         Text {
                             textFormat: Text.PlainText
                             id: dateSimpleExample
                             x: parent.leftPadding + parent.indicator.width + parent.spacing
-                            y: parent.height - height - 4
+                            y: parent.height - height - Sizes.px(4)
                             text: qsTr("Examples: “Today, 12:33”, “3 days ago”")
                             color: Colors.textDim
-                            font.pixelSize: 11
+                            font.pixelSize: Sizes.text(11)
                         }
                     }
 
@@ -476,21 +478,21 @@ Dialog {
                         id: dateDetailed
                         width: parent.width
                         text: qsTr("Detailed")
-                        font.pixelSize: 13
-                        leftPadding: 14
-                        rightPadding: 14
-                        topPadding: 10
-                        bottomPadding: dateDetailedExample.implicitHeight + 10
+                        font.pixelSize: Sizes.text(13)
+                        leftPadding: Sizes.px(14)
+                        rightPadding: Sizes.px(14)
+                        topPadding: Sizes.px(10)
+                        bottomPadding: dateDetailedExample.implicitHeight + Sizes.px(10)
                         onToggled: if (checked) Settings.dateTimeFormat = "detailed"
 
                         Text {
                             textFormat: Text.PlainText
                             id: dateDetailedExample
                             x: parent.leftPadding + parent.indicator.width + parent.spacing
-                            y: parent.height - height - 4
+                            y: parent.height - height - Sizes.px(4)
                             text: qsTr("Examples: “08/08/2026 12:33”, “05/08/2026 12:33”")
                             color: Colors.textDim
-                            font.pixelSize: 11
+                            font.pixelSize: Sizes.text(11)
                         }
                     }
                 }
@@ -503,7 +505,7 @@ Dialog {
 
             PrefRow {
                 label: qsTr("Reorder Hold Time")
-                height: 72
+                height: Sizes.px(72)
 
                 ColumnLayout {
                     Layout.preferredWidth: root.controlWidth
@@ -515,7 +517,7 @@ Dialog {
                         Layout.fillWidth: true
                         text: qsTr("%1 seconds").arg(holdSlider.value.toFixed(1))
                         color: Colors.text
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                         horizontalAlignment: Text.AlignRight
                     }
 
@@ -526,7 +528,7 @@ Dialog {
                         to: 2.0
                         stepSize: 0.5
                         snapMode: Slider.SnapAlways
-                        implicitHeight: 24
+                        implicitHeight: Sizes.px(24)
                         leftPadding: 0
                         rightPadding: 0
                         onMoved: Settings.bookmarkHoldSeconds = value
@@ -534,13 +536,13 @@ Dialog {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Text { textFormat: Text.PlainText; text: "0.5 s"; color: Colors.textDim; font.pixelSize: 10 }
+                        Text { textFormat: Text.PlainText; text: "0.5 s"; color: Colors.textDim; font.pixelSize: Sizes.text(10) }
                         Item { Layout.fillWidth: true }
-                        Text { textFormat: Text.PlainText; text: "1.0 s"; color: Colors.textDim; font.pixelSize: 10 }
+                        Text { textFormat: Text.PlainText; text: "1.0 s"; color: Colors.textDim; font.pixelSize: Sizes.text(10) }
                         Item { Layout.fillWidth: true }
-                        Text { textFormat: Text.PlainText; text: "1.5 s"; color: Colors.textDim; font.pixelSize: 10 }
+                        Text { textFormat: Text.PlainText; text: "1.5 s"; color: Colors.textDim; font.pixelSize: Sizes.text(10) }
                         Item { Layout.fillWidth: true }
-                        Text { textFormat: Text.PlainText; text: "2.0 s"; color: Colors.textDim; font.pixelSize: 10 }
+                        Text { textFormat: Text.PlainText; text: "2.0 s"; color: Colors.textDim; font.pixelSize: Sizes.text(10) }
                     }
                 }
             }
@@ -552,7 +554,7 @@ Dialog {
 
             PrefRow {
                 label: qsTr("Background Opacity")
-                height: 72
+                height: Sizes.px(72)
 
                 ColumnLayout {
                     Layout.preferredWidth: root.controlWidth
@@ -564,7 +566,7 @@ Dialog {
                         Layout.fillWidth: true
                         text: Math.round(opacitySlider.value * 100) + "%"
                         color: Colors.text
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                         horizontalAlignment: Text.AlignRight
                     }
 
@@ -574,7 +576,7 @@ Dialog {
                         from: 0.5
                         to: 1.0
                         stepSize: 0.01
-                        implicitHeight: 24
+                        implicitHeight: Sizes.px(24)
                         leftPadding: 0
                         rightPadding: 0
                         onMoved: Settings.backgroundOpacity = value
@@ -582,14 +584,14 @@ Dialog {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Text { textFormat: Text.PlainText; text: qsTr("More transparent"); color: Colors.textDim; font.pixelSize: 10 }
+                        Text { textFormat: Text.PlainText; text: qsTr("More transparent"); color: Colors.textDim; font.pixelSize: Sizes.text(10) }
                         Item { Layout.fillWidth: true }
-                        Text { textFormat: Text.PlainText; text: qsTr("More opaque"); color: Colors.textDim; font.pixelSize: 10 }
+                        Text { textFormat: Text.PlainText; text: qsTr("More opaque"); color: Colors.textDim; font.pixelSize: Sizes.text(10) }
                     }
                 }
             }
 
-            Item { width: 1; height: 8 }
+            Item { width: Sizes.px(1); height: Sizes.px(8) }
         }
     }
 }

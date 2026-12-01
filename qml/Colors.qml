@@ -35,8 +35,8 @@ QtObject {
 
     readonly property color error: themed ? Theme.errorColor : "#f7768e"
 
-    readonly property int radius: 6
-    readonly property int rowHeight: 30
+    readonly property int radius: Sizes.px(6) // crow-files: size token
+    readonly property int rowHeight: Sizes.px(30) // crow-files: size token
 
     // Ask the icon provider for the flat theme-coloured glyph instead of the
     // GTK theme icon. The colour rides the URL (minus its '#', which a URL

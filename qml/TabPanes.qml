@@ -66,7 +66,7 @@ FocusScope {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: visible ? 26 : 0
+                Layout.preferredHeight: visible ? Sizes.px(26) : 0
                 visible: slot.split
                 color: Colors.chrome
 
@@ -74,12 +74,12 @@ FocusScope {
                     textFormat: Text.PlainText
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
+                    anchors.leftMargin: Sizes.px(10)
+                    anchors.rightMargin: Sizes.px(10)
                     anchors.verticalCenter: parent.verticalCenter
                     text: cell.tab.title
                     color: cell.isActive ? Colors.text : Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                     elide: Text.ElideMiddle
                 }
 
@@ -130,7 +130,7 @@ FocusScope {
 
         handle: Rectangle {
             id: splitHandle
-            implicitWidth: 5
+            implicitWidth: Sizes.px(5)
             color: Colors.chrome
 
             Rectangle {
@@ -146,7 +146,7 @@ FocusScope {
             id: firstCell
 
             SplitView.fillWidth: true
-            SplitView.minimumWidth: 220
+            SplitView.minimumWidth: Sizes.px(220)
             focus: true
             startPath: slot.initialPath
             startSelection: slot.initialSelection
@@ -158,7 +158,7 @@ FocusScope {
             property string spawnPath: ""
 
             SplitView.preferredWidth: slot.width / 2
-            SplitView.minimumWidth: 220
+            SplitView.minimumWidth: Sizes.px(220)
             active: slot.split
             visible: slot.split
             sourceComponent: PaneCell {

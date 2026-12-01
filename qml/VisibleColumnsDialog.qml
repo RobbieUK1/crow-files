@@ -13,8 +13,10 @@ Dialog {
     id: root
 
     anchors.centerIn: Overlay.overlay
-    width: 380
-    height: Math.min(560, Overlay.overlay ? Overlay.overlay.height - 80 : 560)
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    width: Sizes.fit(380, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
+    height: Math.min(Sizes.px(560), Overlay.overlay ? Overlay.overlay.height - Sizes.px(80) : Sizes.px(560))
     modal: true
     // Nothing to lose here, so a click on the dimmed window closes it too.
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -60,7 +62,7 @@ Dialog {
 
         Column {
             width: parent.width
-            spacing: 4
+            spacing: Sizes.px(4)
 
             Repeater {
                 model: rows
@@ -75,15 +77,15 @@ Dialog {
                     readonly property bool locked: columnId === "name"
 
                     width: parent.width
-                    height: 40
+                    height: Sizes.px(40)
                     radius: Colors.radius
                     color: Colors.chrome
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        spacing: 4
+                        anchors.leftMargin: Sizes.px(6)
+                        anchors.rightMargin: Sizes.px(6)
+                        spacing: Sizes.px(4)
 
                         CheckBox {
                             checked: row.shown
@@ -99,7 +101,7 @@ Dialog {
                             Layout.fillWidth: true
                             text: root.columnLabels[row.columnId] ?? row.columnId
                             color: row.locked ? Colors.textDim : Colors.text
-                            font.pixelSize: 13
+                            font.pixelSize: Sizes.text(13)
                             elide: Text.ElideRight
                         }
 

@@ -9,7 +9,10 @@ Dialog {
     id: root
 
     anchors.centerIn: Overlay.overlay
-    width: 560
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    height: Sizes.fitValue(implicitHeight, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files: fits the window
+    width: Sizes.fit(560, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
     modal: true
     closePolicy: Popup.CloseOnEscape
 
@@ -57,13 +60,13 @@ Dialog {
 
     Column {
         width: parent.width
-        spacing: 12
+        spacing: Sizes.px(12)
 
         Text {
             textFormat: Text.PlainText
             text: qsTr("Rename %1 Files").arg(root.count)
             color: Colors.text
-            font.pixelSize: 15
+            font.pixelSize: Sizes.text(15)
             font.bold: true
         }
 
@@ -71,7 +74,7 @@ Dialog {
         // hand in askAbout() and driven by onToggled — a binding here would
         // be severed by the first click.
         Row {
-            spacing: 18
+            spacing: Sizes.px(18)
 
             RadioButton {
                 id: templateButton
@@ -89,15 +92,15 @@ Dialog {
         Column {
             width: parent.width
             visible: renamer.mode === BatchRenamer.Template
-            spacing: 8
+            spacing: Sizes.px(8)
 
             Row {
                 width: parent.width
-                spacing: 6
+                spacing: Sizes.px(6)
 
                 TextField {
                     id: templateField
-                    width: parent.width - addButton.width - 6
+                    width: parent.width - addButton.width - Sizes.px(6)
                     color: Colors.text
                     selectByMouse: true
                     onTextChanged: renamer.templateText = text
@@ -143,14 +146,14 @@ Dialog {
             }
 
             Row {
-                spacing: 10
+                spacing: Sizes.px(10)
                 visible: renamer.hasNumbering
 
                 Text {
                     textFormat: Text.PlainText
                     text: qsTr("Automatic Numbering Order")
                     color: Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
@@ -189,19 +192,19 @@ Dialog {
             width: parent.width
             visible: renamer.mode === BatchRenamer.FindReplace
             columns: 2
-            columnSpacing: 8
-            rowSpacing: 8
+            columnSpacing: Sizes.px(8)
+            rowSpacing: Sizes.px(8)
             verticalItemAlignment: Grid.AlignVCenter
 
             Text {
                 textFormat: Text.PlainText
                 text: qsTr("Existing Text")
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
             }
             TextField {
                 id: findField
-                width: root.width - 160
+                width: root.width - Sizes.px(160)
                 color: Colors.text
                 selectByMouse: true
                 onTextChanged: renamer.findText = text
@@ -212,11 +215,11 @@ Dialog {
                 textFormat: Text.PlainText
                 text: qsTr("Replace With")
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
             }
             TextField {
                 id: replaceField
-                width: root.width - 160
+                width: root.width - Sizes.px(160)
                 color: Colors.text
                 selectByMouse: true
                 onTextChanged: renamer.replaceText = text
@@ -228,16 +231,16 @@ Dialog {
         // the theme's error red.
         Rectangle {
             width: parent.width
-            height: 220
+            height: Sizes.px(220)
             color: Colors.chrome
             border.color: Colors.border
-            border.width: 1
-            radius: 4
+            border.width: Sizes.line
+            radius: Sizes.px(4)
 
             ListView {
                 id: previewList
                 anchors.fill: parent
-                anchors.margins: 6
+                anchors.margins: Sizes.px(6)
                 clip: true
                 model: renamer.preview
                 ScrollBar.vertical: ScrollBar {}
@@ -245,15 +248,15 @@ Dialog {
                 delegate: Row {
                     required property var modelData
                     width: previewList.width
-                    height: 24
-                    spacing: 8
+                    height: Sizes.px(24)
+                    spacing: Sizes.px(8)
 
                     Text {
                         textFormat: Text.PlainText
-                        width: (parent.width - 40) / 2
+                        width: (parent.width - Sizes.px(40)) / 2
                         text: parent.modelData.oldName
                         color: Colors.textDim
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                         elide: Text.ElideMiddle
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -261,15 +264,15 @@ Dialog {
                         textFormat: Text.PlainText
                         text: "→"
                         color: Colors.textDim
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Text {
                         textFormat: Text.PlainText
-                        width: (parent.width - 40) / 2
+                        width: (parent.width - Sizes.px(40)) / 2
                         text: parent.modelData.newName
                         color: parent.modelData.conflict ? Colors.error : Colors.text
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                         elide: Text.ElideMiddle
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -283,7 +286,7 @@ Dialog {
             visible: renamer.problem !== ""
             text: renamer.problem
             color: Colors.error
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
         }
     }
 }

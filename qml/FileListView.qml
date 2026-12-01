@@ -11,20 +11,20 @@ Item {
     required property var tab
 
     property alias currentIndex: view.currentIndex
-    readonly property int iconSize: root.tab.zoom
-    readonly property int rowHeight: Math.max(Colors.rowHeight, iconSize + 12)
+    readonly property int iconSize: Sizes.px(root.tab.zoom) // crow-files: times the zoom level
+    readonly property int rowHeight: Math.max(Colors.rowHeight, iconSize + Sizes.px(12))
 
     // Label, sort key and width per column id. Width 0 marks the flex column.
     readonly property var columnMeta: ({
         name:        { label: qsTr("Name"),        sortKey: FileSortFilterModel.ByName,        width: 0 },
-        size:        { label: qsTr("Size"),        sortKey: FileSortFilterModel.BySize,        width: 120 },
-        type:        { label: qsTr("Type"),        sortKey: FileSortFilterModel.ByType,        width: 170 },
-        owner:       { label: qsTr("Owner"),       sortKey: FileSortFilterModel.ByOwner,       width: 110 },
-        group:       { label: qsTr("Group"),       sortKey: FileSortFilterModel.ByGroup,       width: 110 },
-        permissions: { label: qsTr("Permissions"), sortKey: FileSortFilterModel.ByPermissions, width: 110 },
-        modified:    { label: qsTr("Modified"),    sortKey: FileSortFilterModel.ByModified,    width: 150 },
-        created:     { label: qsTr("Created"),     sortKey: FileSortFilterModel.ByCreated,     width: 150 },
-        accessed:    { label: qsTr("Accessed"),    sortKey: FileSortFilterModel.ByAccessed,    width: 150 }
+        size:        { label: qsTr("Size"),        sortKey: FileSortFilterModel.BySize,        width: Sizes.px(120) },
+        type:        { label: qsTr("Type"),        sortKey: FileSortFilterModel.ByType,        width: Sizes.px(170) },
+        owner:       { label: qsTr("Owner"),       sortKey: FileSortFilterModel.ByOwner,       width: Sizes.px(110) },
+        group:       { label: qsTr("Group"),       sortKey: FileSortFilterModel.ByGroup,       width: Sizes.px(110) },
+        permissions: { label: qsTr("Permissions"), sortKey: FileSortFilterModel.ByPermissions, width: Sizes.px(110) },
+        modified:    { label: qsTr("Modified"),    sortKey: FileSortFilterModel.ByModified,    width: Sizes.px(150) },
+        created:     { label: qsTr("Created"),     sortKey: FileSortFilterModel.ByCreated,     width: Sizes.px(150) },
+        accessed:    { label: qsTr("Accessed"),    sortKey: FileSortFilterModel.ByAccessed,    width: Sizes.px(150) }
     })
 
     // The live column set — follows the Settings notify, so a change in the
@@ -33,7 +33,7 @@ Item {
     readonly property var listColumns: Settings.listVisibleColumns
 
     // Name takes what the other columns leave, but never less than this.
-    readonly property real minNameWidth: 200
+    readonly property real minNameWidth: Sizes.px(200)
 
     // The columns that fit: Name, then the chosen ones in order until the
     // next would squeeze Name below its minimum. A narrow window (or the
@@ -41,7 +41,7 @@ Item {
     // than the names.
     readonly property var shownColumns: {
         const shown = ["name"];
-        let room = width - 20 - minNameWidth;
+        let room = width - Sizes.px(20) - minNameWidth;
         for (const id of listColumns) {
             if (id === "name")
                 continue;
@@ -98,13 +98,13 @@ Item {
         // Header
         Rectangle {
             width: parent.width
-            height: 28
+            height: Sizes.px(28)
             color: Colors.chrome
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
+                anchors.leftMargin: Sizes.px(10)
+                anchors.rightMargin: Sizes.px(10)
 
                 Repeater {
                     model: root.shownColumns
@@ -116,17 +116,17 @@ Item {
 
                         height: parent.height
                         width: meta.width > 0 ? meta.width
-                                              : Math.max(0, root.width - 20 - root.fixedWidth)
+                                              : Math.max(0, root.width - Sizes.px(20) - root.fixedWidth)
 
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
+                            spacing: Sizes.px(4)
 
                             Text {
                                 textFormat: Text.PlainText
                                 text: meta.label
                                 color: root.tab.sortKey === meta.sortKey ? Colors.text : Colors.textDim
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
                                 elide: Text.ElideRight
                             }
 
@@ -135,7 +135,7 @@ Item {
                                 visible: root.tab.sortKey === meta.sortKey
                                 text: root.tab.sortDescending ? "▾" : "▴"
                                 color: Colors.accent
-                                font.pixelSize: 10
+                                font.pixelSize: Sizes.text(10)
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
@@ -151,14 +151,14 @@ Item {
             Rectangle {
                 anchors.bottom: parent.bottom
                 width: parent.width
-                height: 1
+                height: Sizes.px(1)
                 color: Colors.border
             }
         }
 
         Item {
             width: parent.width
-            height: parent.height - 28
+            height: parent.height - Sizes.px(28)
 
             // Empty space accepts drops into the folder being viewed. Behind
             // the list, so folder rows' own DropAreas win where they overlap.
@@ -216,8 +216,8 @@ Item {
 
                 // The expander's horizontal band, shared by the glyph and the
                 // press/click guards in rowMouse — one definition, no drift.
-                readonly property real expanderX0: 10 + depth * 18
-                readonly property real expanderX1: expanderX0 + 18
+                readonly property real expanderX0: Sizes.px(10) + depth * Sizes.px(18)
+                readonly property real expanderX1: expanderX0 + Sizes.px(18)
                 function inExpander(x) {
                     return root.tab.treeActive && isDir
                         && x >= expanderX0 && x <= expanderX1;
@@ -231,8 +231,8 @@ Item {
 
                 Row {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
+                    anchors.leftMargin: Sizes.px(10)
+                    anchors.rightMargin: Sizes.px(10)
                     spacing: 0
                     // Cut and waiting for a paste: dimmed, as in Nautilus. In
                     // the file chooser, so is a file the chosen type rules out.
@@ -243,13 +243,13 @@ Item {
                     Item {
                         id: nameCell
 
-                        width: Math.max(0, row.width - 20 - root.fixedWidth)
+                        width: Math.max(0, row.width - Sizes.px(20) - root.fixedWidth)
                         height: parent.height
                         clip: true
 
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 8
+                            spacing: Sizes.px(8)
 
                             // Tree furniture: indentation plus the expander
                             // slot. One item so the click zone is one band;
@@ -257,7 +257,7 @@ Item {
                             // aligned within a level.
                             Item {
                                 visible: root.tab.treeActive
-                                width: row.depth * 18 + 14
+                                width: row.depth * Sizes.px(18) + Sizes.px(14)
                                 height: root.rowHeight
 
                                 Text {
@@ -267,7 +267,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: row.expanded ? "▾" : "▸"
                                     color: row.expanded ? Colors.accent : Colors.textDim
-                                    font.pixelSize: 10
+                                    font.pixelSize: Sizes.text(10)
                                 }
                             }
 
@@ -308,11 +308,11 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: row.displayName
                                 color: root.tab.isSelected(row.name) ? Colors.selectionText : Colors.text
-                                font.pixelSize: 13
+                                font.pixelSize: Sizes.text(13)
                                 elide: Text.ElideRight
                                 width: Math.max(0, Math.min(implicitWidth,
-                                                nameCell.width - root.iconSize - 8
-                                                - (root.tab.treeActive ? row.depth * 18 + 22 : 0)))
+                                                nameCell.width - root.iconSize - Sizes.px(8)
+                                                - (root.tab.treeActive ? row.depth * Sizes.px(18) + Sizes.px(22) : 0)))
                             }
                         }
                     }
@@ -329,7 +329,7 @@ Item {
                             verticalAlignment: Text.AlignVCenter
                             text: root.cellText(modelData, row)
                             color: Colors.textDim
-                            font.pixelSize: 12
+                            font.pixelSize: Sizes.text(12)
                             elide: Text.ElideRight
                         }
                     }
@@ -357,7 +357,7 @@ Item {
                     visible: rowDrop.containsDrag
                     color: "transparent"
                     border.color: Colors.accent
-                    border.width: 1
+                    border.width: Sizes.line
                     radius: Colors.radius
                 }
 
@@ -513,7 +513,7 @@ Item {
                 height: Math.abs(rubber.curY - (rubber.originY - view.contentY))
                 color: Qt.alpha(Colors.accent, 0.12)
                 border.color: Colors.accent
-                border.width: 1
+                border.width: Sizes.line
             }
         }
     }

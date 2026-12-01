@@ -781,13 +781,13 @@ FocusScope {
     // indistinguishable from a broken one.
     Column {
         anchors.centerIn: parent
-        spacing: 12
+        spacing: Sizes.px(12)
         visible: root.viewingNetwork && files.count === 0
 
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             source: Colors.tint("image://fileicon/network-server", Colors.textDim)
-            sourceSize: Qt.size(96, 96)
+            sourceSize: Qt.size(Sizes.px(96), Sizes.px(96))
             opacity: 0.6
         }
 
@@ -796,7 +796,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("No Known Connections")
             color: Colors.text
-            font.pixelSize: 20
+            font.pixelSize: Sizes.text(20)
             font.bold: true
         }
 
@@ -805,7 +805,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Enter an address to connect to a network location.")
             color: Colors.textDim
-            font.pixelSize: 13
+            font.pixelSize: Sizes.text(13)
         }
     }
 }

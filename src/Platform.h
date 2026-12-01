@@ -16,11 +16,14 @@ class Platform : public QObject
     // crow-files: sidebar indicators for Drive/NAS and watched folders
     // (crow/app/SidebarStatus.h). Bindings read the revision to update.
     Q_PROPERTY(int crowStatusRevision READ crowStatusRevision NOTIFY crowStatusChanged)
+    // crow-files: zoom and the other look settings (crow/app/Appearance.h).
+    Q_PROPERTY(QObject *crowAppearance READ crowAppearance CONSTANT)
 
 public:
     explicit Platform(QObject *parent = nullptr);
     int crowStatusRevision() const { return m_crowStatusRevision; } // crow-files
     Q_INVOKABLE QVariantMap crowStatus(const QString &location) const; // crow-files
+    QObject *crowAppearance() const; // crow-files
 
     Q_INVOKABLE QString homePath() const;
     Q_INVOKABLE QString parentPath(const QString &path) const;

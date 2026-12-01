@@ -14,6 +14,7 @@
 #include "ThumbnailProvider.h"
 #include "TestFixture.h"
 
+#include <QFont> // crow-files
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -125,6 +126,10 @@ void TestQmlViews::initTestCase()
     // ~/.cache/thumbnails shared with every other application.
     QVERIFY(m_cache.isValid());
     qputenv("XDG_CACHE_HOME", m_cache.path().toUtf8());
+    // crow-files: every run starts at 100% zoom (CROW_SETTINGS_FILE is a
+    // file in the build folder, set by crow/CMakeLists.txt).
+    if (!qEnvironmentVariableIsEmpty("CROW_SETTINGS_FILE"))
+        QFile::remove(qEnvironmentVariable("CROW_SETTINGS_FILE"));
     // Every window offers the Omarchy Toggle-menu row on first launch; these
     // suites must never edit the real desktop's menu or bindings.
     qputenv("OMANTA_SWITCH", "/nonexistent/omanta-switch");
@@ -173,14 +178,16 @@ static void checkListIconSizing(QQuickWindow *window, QQuickItem *tab,
     QCOMPARE(preview->width(), 18);
     QCOMPARE(findFileRow(tab, path)->height(), 30);
 
-    QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+    // crow-files: Ctrl +/− now zoom the whole window (Appearance); the icon
+    // size alone is the tab's zoomIn/zoomOut (the View options −/+ buttons).
+    invoke(tab, "zoomIn");
     QTRY_COMPARE(preview->width(), 24);
-    QTest::keyClick(window, Qt::Key_Plus, Qt::ControlModifier);
+    invoke(tab, "zoomIn");
     QTRY_COMPARE(preview->width(), 32);
     QCOMPARE(preview->property("sourceSize").toSize(), QSize(32, 32));
     QTRY_COMPARE(findFileRow(tab, path)->height(), 44);
     for (int i = 0; i < 8; ++i)
-        QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+        invoke(tab, "zoomIn"); // crow-files
     QTRY_COMPARE(preview->width(), 64);
 
     QList<QQuickItem *> rows;
@@ -217,8 +224,8 @@ static void checkListIconSizing(QQuickWindow *window, QQuickItem *tab,
     QVERIFY(options);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
         options->mapToScene(QPointF(options->width() / 2, options->height() / 2)).toPoint());
-    QTRY_VERIFY(findItem(window->contentItem(), "tip", QStringLiteral("Zoom out (Ctrl+-)")));
-    auto *smaller = findItem(window->contentItem(), "tip", QStringLiteral("Zoom out (Ctrl+-)"));
+    QTRY_VERIFY(findItem(window->contentItem(), "tip", QStringLiteral("Smaller icons"))); // crow-files
+    auto *smaller = findItem(window->contentItem(), "tip", QStringLiteral("Smaller icons"));
     QTRY_VERIFY(smaller->isVisible());
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
         smaller->mapToScene(QPointF(smaller->width() / 2, smaller->height() / 2)).toPoint());
@@ -228,15 +235,28 @@ static void checkListIconSizing(QQuickWindow *window, QQuickItem *tab,
     // List and grid sizes survive switching independently.
     QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
     QTRY_COMPARE(tab->property("zoom").toInt(), 64);
-    QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+    invoke(tab, "zoomIn"); // crow-files
     QTRY_COMPARE(tab->property("zoom").toInt(), 80);
     QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier);
     QTRY_COMPARE(tab->property("zoom").toInt(), 48);
     for (int i = 0; i < 8; ++i)
-        QTest::keyClick(window, Qt::Key_Minus, Qt::ControlModifier);
+        invoke(tab, "zoomOut"); // crow-files
     QTRY_COMPARE(findItem(tab, "previewPath", path)->width(), 16);
+    invoke(tab, "resetZoom"); // crow-files
+    QTRY_COMPARE(findItem(tab, "previewPath", path)->width(), 18);
+
+    // crow-files: Ctrl +/−/0 zoom text and icons together, in every window.
+    const int bodyAt100 = window->property("font").value<QFont>().pixelSize();
+    QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_Plus, Qt::ControlModifier);
+    QTRY_COMPARE(findItem(tab, "previewPath", path)->width(), 22); // 18 px at 120%
+    QTRY_COMPARE(window->property("font").value<QFont>().pixelSize(), qRound(bodyAt100 * 1.2));
+    QTRY_COMPARE(findFileRow(tab, path)->height(), 36);            // 30 px row at 120%
+    QTest::keyClick(window, Qt::Key_Minus, Qt::ControlModifier);
+    QTRY_COMPARE(findItem(tab, "previewPath", path)->width(), 20); // 110%
     QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
     QTRY_COMPARE(findItem(tab, "previewPath", path)->width(), 18);
+    QTRY_COMPARE(window->property("font").value<QFont>().pixelSize(), bodyAt100);
     QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
     QTRY_COMPARE(tab->property("zoom").toInt(), 80);
 
@@ -254,7 +274,7 @@ static void checkListIconSizing(QQuickWindow *window, QQuickItem *tab,
     QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier);
     QTRY_VERIFY(window->property("currentTab").value<QObject *>() == tab);
 
-    QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
+    invoke(tab, "resetZoom"); // crow-files
     QTRY_COMPARE(tab->property("zoom").toInt(), 64);
 }
 

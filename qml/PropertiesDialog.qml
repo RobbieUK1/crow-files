@@ -22,8 +22,10 @@ Dialog {
     readonly property int currentTab: tabs.currentIndex
 
     anchors.centerIn: Overlay.overlay
-    width: 540
-    height: 540
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    width: Sizes.fit(540, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
+    height: Sizes.fit(540, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files: fits the window
     modal: true
     // Nothing to lose here, so a click on the dimmed window closes it too.
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -150,8 +152,9 @@ Dialog {
         property var allApps: []
 
         anchors.centerIn: Overlay.overlay
-        width: 420
-        height: 480
+        margins: Sizes.px(8) // crow-files
+        width: Sizes.fit(420, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files
+        height: Sizes.fit(480, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files
         modal: true
         title: qsTr("Other Application")
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -205,7 +208,7 @@ Dialog {
 
         ColumnLayout {
             anchors.fill: parent
-            spacing: 8
+            spacing: Sizes.px(8)
 
             TextField {
                 id: searchField
@@ -234,34 +237,34 @@ Dialog {
                     required property var modelData
 
                     width: appChooser.width
-                    height: 32
+                    height: Sizes.px(32)
                     radius: Colors.radius
                     color: index === appChooser.currentIndex ? Colors.selection
                          : chooserMouse.containsMouse ? Colors.hover : "transparent"
 
                     Row {
                         anchors.left: parent.left
-                        anchors.leftMargin: 8
+                        anchors.leftMargin: Sizes.px(8)
                         anchors.right: parent.right
-                        anchors.rightMargin: 8
+                        anchors.rightMargin: Sizes.px(8)
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
+                        spacing: Sizes.px(8)
 
                         Image {
-                            width: 20
-                            height: 20
+                            width: Sizes.px(20)
+                            height: Sizes.px(20)
                             anchors.verticalCenter: parent.verticalCenter
                             source: modelData.iconSource
-                            sourceSize: Qt.size(20, 20)
+                            sourceSize: Qt.size(Sizes.px(20), Sizes.px(20))
                         }
 
                         Text {
                             textFormat: Text.PlainText
                             anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 28
+                            width: parent.width - Sizes.px(28)
                             text: modelData.name
                             color: index === appChooser.currentIndex ? Colors.selectionText : Colors.text
-                            font.pixelSize: 12
+                            font.pixelSize: Sizes.text(12)
                             elide: Text.ElideRight
                         }
                     }
@@ -283,12 +286,12 @@ Dialog {
                 visible: appChooser.count === 0
                 text: qsTr("No application matches.")
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: Sizes.px(8)
 
                 Item { Layout.fillWidth: true }
 
@@ -325,25 +328,25 @@ Dialog {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: Sizes.px(10)
 
         // ---- header ------------------------------------------------------
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Sizes.px(12)
 
             Image {
-                Layout.preferredWidth: 48
-                Layout.preferredHeight: 48
+                Layout.preferredWidth: Sizes.px(48)
+                Layout.preferredHeight: Sizes.px(48)
                 source: properties.itemCount > 0
                         ? Colors.tint(properties.iconSource, Colors.accent) : ""
-                sourceSize: Qt.size(48, 48)
+                sourceSize: Qt.size(Sizes.px(48), Sizes.px(48))
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: Sizes.px(2)
 
                 Text {
                     textFormat: Text.PlainText
@@ -352,7 +355,7 @@ Dialog {
                           ? properties.displayName
                           : qsTr("%1 items selected").arg(properties.itemCount)
                     color: Colors.text
-                    font.pixelSize: 15
+                    font.pixelSize: Sizes.text(15)
                     font.bold: true
                     elide: Text.ElideMiddle
                 }
@@ -363,7 +366,7 @@ Dialog {
                     text: properties.itemCount === 1 ? properties.typeDescription : ""
                     visible: text !== ""
                     color: Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                     elide: Text.ElideRight
                 }
             }
@@ -375,7 +378,7 @@ Dialog {
             visible: properties.errorMessage !== ""
             text: properties.errorMessage
             color: Colors.error
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
             wrapMode: Text.WordWrap
         }
 
@@ -414,7 +417,7 @@ Dialog {
                     id: basicColumn
 
                     width: parent.width
-                    spacing: 2
+                    spacing: Sizes.px(2)
 
                     PropertyRow {
                         label: qsTr("Type")
@@ -514,38 +517,38 @@ Dialog {
                 // not one anybody meant.
                 property int draft: properties.mode
 
-                spacing: 12
+                spacing: Sizes.px(12)
 
                 GridLayout {
                     Layout.fillWidth: true
                     columns: 4
-                    columnSpacing: 20
-                    rowSpacing: 4
+                    columnSpacing: Sizes.px(20)
+                    rowSpacing: Sizes.px(4)
 
-                    Text { textFormat: Text.PlainText; text: ""; Layout.preferredWidth: 70 }
-                    Text { textFormat: Text.PlainText; text: qsTr("Read"); color: Colors.textDim; font.pixelSize: 12 }
-                    Text { textFormat: Text.PlainText; text: qsTr("Write"); color: Colors.textDim; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; text: ""; Layout.preferredWidth: Sizes.px(70) }
+                    Text { textFormat: Text.PlainText; text: qsTr("Read"); color: Colors.textDim; font.pixelSize: Sizes.text(12) }
+                    Text { textFormat: Text.PlainText; text: qsTr("Write"); color: Colors.textDim; font.pixelSize: Sizes.text(12) }
                     Text {
                         textFormat: Text.PlainText
                         text: properties.isDir ? qsTr("Enter") : qsTr("Execute")
                         color: Colors.textDim
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                     }
 
                     // Written out rather than generated: a Repeater cannot emit
                     // four grid cells per model row without a wrapper Item,
                     // and the wrapper is what breaks the column alignment.
-                    Text { textFormat: Text.PlainText; text: qsTr("Owner"); color: Colors.text; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; text: qsTr("Owner"); color: Colors.text; font.pixelSize: Sizes.text(12) }
                     PermissionBox { bit: 0o400 }
                     PermissionBox { bit: 0o200 }
                     PermissionBox { bit: 0o100 }
 
-                    Text { textFormat: Text.PlainText; text: qsTr("Group"); color: Colors.text; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; text: qsTr("Group"); color: Colors.text; font.pixelSize: Sizes.text(12) }
                     PermissionBox { bit: 0o040 }
                     PermissionBox { bit: 0o020 }
                     PermissionBox { bit: 0o010 }
 
-                    Text { textFormat: Text.PlainText; text: qsTr("Others"); color: Colors.text; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; text: qsTr("Others"); color: Colors.text; font.pixelSize: Sizes.text(12) }
                     PermissionBox { bit: 0o004 }
                     PermissionBox { bit: 0o002 }
                     PermissionBox { bit: 0o001 }
@@ -553,7 +556,7 @@ Dialog {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: Sizes.px(10)
 
                     Text {
                         textFormat: Text.PlainText
@@ -561,7 +564,7 @@ Dialog {
                                                      .arg(properties.modeOctal)
                         color: Colors.textDim
                         font.family: "monospace"
-                        font.pixelSize: 12
+                        font.pixelSize: Sizes.text(12)
                     }
 
                     Item { Layout.fillWidth: true }
@@ -580,7 +583,7 @@ Dialog {
                     visible: !properties.canChangeMode && properties.itemCount === 1
                     text: qsTr("Only the owner of a file can change its permissions.")
                     color: Colors.textDim
-                    font.pixelSize: 11
+                    font.pixelSize: Sizes.text(11)
                     wrapMode: Text.WordWrap
                 }
 
@@ -590,7 +593,7 @@ Dialog {
             // ---- open with -----------------------------------------------
 
             ColumnLayout {
-                spacing: 8
+                spacing: Sizes.px(8)
 
                 ListView {
                     id: applicationList
@@ -606,25 +609,25 @@ Dialog {
                         required property var modelData
 
                         width: applicationList.width
-                        height: 32
+                        height: Sizes.px(32)
                         radius: Colors.radius
                         color: index === applicationList.currentIndex ? Colors.selection
                              : applicationMouse.containsMouse ? Colors.hover : "transparent"
 
                         Row {
                             anchors.left: parent.left
-                            anchors.leftMargin: 8
+                            anchors.leftMargin: Sizes.px(8)
                             anchors.right: parent.right
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: Sizes.px(8)
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 8
+                            spacing: Sizes.px(8)
 
                             Image {
-                                width: 20
-                                height: 20
+                                width: Sizes.px(20)
+                                height: Sizes.px(20)
                                 anchors.verticalCenter: parent.verticalCenter
                                 source: modelData.iconSource
-                                sourceSize: Qt.size(20, 20)
+                                sourceSize: Qt.size(Sizes.px(20), Sizes.px(20))
                             }
 
                             Text {
@@ -633,7 +636,7 @@ Dialog {
                                 text: modelData.name
                                       + (modelData.isDefault ? " — " + qsTr("default") : "")
                                 color: index === applicationList.currentIndex ? Colors.selectionText : Colors.text
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
                             }
                         }
 
@@ -654,12 +657,12 @@ Dialog {
                     visible: applicationList.count === 0
                     text: qsTr("No application is registered for this type.")
                     color: Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: Sizes.px(8)
 
                     Button {
                         text: qsTr("Set as Default")
@@ -706,27 +709,27 @@ Dialog {
 
         Layout.fillWidth: true
         visible: value !== ""
-        spacing: 10
+        spacing: Sizes.px(10)
 
         Text {
             textFormat: Text.PlainText
-            Layout.preferredWidth: 100
+            Layout.preferredWidth: Sizes.px(100)
             Layout.alignment: Qt.AlignTop
-            topPadding: 3
+            topPadding: Sizes.px(3)
             text: propertyRow.label
             color: Colors.textDim
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
             horizontalAlignment: Text.AlignRight
         }
 
         Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            topPadding: 3
-            bottomPadding: 3
+            topPadding: Sizes.px(3)
+            bottomPadding: Sizes.px(3)
             text: propertyRow.value
             color: Colors.text
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
             wrapMode: Text.WrapAnywhere
         }
     }

@@ -6,7 +6,7 @@ import Omanta.Runtime
 // A window. Several tabs, one visible at a time, plus the chrome that acts on
 // whichever is current. Windows are independent — closing one never disturbs
 // another, and the process exits with the last.
-Window {
+ApplicationWindow { // crow-files: was Window; passes the zoomed font to every control and dialog
     id: root
 
     property string initialPath: Platform.homePath()
@@ -134,6 +134,8 @@ Window {
     // a translucent base under translucent chrome would stack the
     // backgroundOpacity alpha twice in the chrome areas.
     color: "transparent"
+    font.family: Qt.application.font.family // crow-files: size tokens
+    font.pixelSize: Sizes.body // crow-files: size tokens
     title: currentTab ? currentTab.title + " — Crow Files" : "Crow Files" // crow-files: fork name
 
     // Quick Controls (menus, dialogs, fields, scrollbars) paint from the
@@ -214,25 +216,25 @@ Window {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 44
+            Layout.preferredHeight: Sizes.px(44)
             color: Colors.chrome
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                spacing: 4
+                anchors.leftMargin: Sizes.px(8)
+                anchors.rightMargin: Sizes.px(8)
+                spacing: Sizes.px(4)
 
                 // Nautilus 50's sidebar header: search, the app name and
                 // the main menu sit over the sidebar column; with the sidebar
                 // hidden (F9) the two buttons stay, compact, and the name goes.
                 RowLayout {
-                    spacing: 4
+                    spacing: Sizes.px(4)
                     // A nested layout defaults to fillWidth: true — it would
                     // fight the path bar for every spare pixel.
                     Layout.fillWidth: false
-                    Layout.preferredWidth: root.sidebarInline ? sidebar.width - 16 : -1
-                    Layout.rightMargin: root.sidebarInline ? 8 : 0
+                    Layout.preferredWidth: root.sidebarInline ? sidebar.width - Sizes.px(16) : -1
+                    Layout.rightMargin: root.sidebarInline ? Sizes.px(8) : 0
 
                     // Nautilus 50's show-sidebar button: only while the
                     // sidebar is out of the layout, hidden or narrow.
@@ -272,12 +274,12 @@ Window {
                         // right: pad by one button so the name stays centred.
                         // crow-files: only as much as fits, so the longer name
                         // never spills over the + button.
-                        rightPadding: Math.max(0, Math.min(newFolderButton.width + 4,
+                        rightPadding: Math.max(0, Math.min(newFolderButton.width + Sizes.px(4),
                                                            width - appTitleMetrics.advanceWidth))
                         TextMetrics { id: appTitleMetrics; font: appTitle.font; text: appTitle.text }
                         text: "Crow Files" // crow-files: fork name
                         color: Colors.text
-                        font.pixelSize: 14
+                        font.pixelSize: Sizes.text(14)
                         font.bold: true
                     }
 
@@ -308,7 +310,7 @@ Window {
                     objectName: "pathBar"
 
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 32
+                    Layout.preferredHeight: Sizes.px(32)
                     visible: !root.searchOpen
                     path: root.currentTab ? root.currentTab.path : ""
                     onMenuRequested: pathBarMenu.popup()
@@ -328,24 +330,24 @@ Window {
                 // tab so switching tabs shows that tab's search.
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 32
+                    Layout.preferredHeight: Sizes.px(32)
                     visible: root.searchOpen
                     radius: Colors.radius
                     color: Colors.window
                     border.color: searchField.activeFocus ? Colors.accent : Colors.border
-                    border.width: 1
+                    border.width: Sizes.line
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 6
-                        spacing: 6
+                        anchors.leftMargin: Sizes.px(10)
+                        anchors.rightMargin: Sizes.px(6)
+                        spacing: Sizes.px(6)
 
                         Text {
                             textFormat: Text.PlainText
                             text: "⌕"
                             color: Colors.textDim
-                            font.pixelSize: 15
+                            font.pixelSize: Sizes.text(15)
                         }
 
                         TextField {
@@ -353,7 +355,7 @@ Window {
 
                             Layout.fillWidth: true
                             color: Colors.text
-                            font.pixelSize: 13
+                            font.pixelSize: Sizes.text(13)
                             background: null
                             placeholderText: qsTr("Search current folder")
                             selectByMouse: true
@@ -375,7 +377,7 @@ Window {
                             visible: root.currentTab && root.currentTab.searching
                             text: qsTr("searching…")
                             color: Colors.accent
-                            font.pixelSize: 11
+                            font.pixelSize: Sizes.text(11)
                         }
 
                         // File-name vs full-text, Nautilus's search filter
@@ -383,13 +385,13 @@ Window {
                         // can't answer (non-local).
                         Rectangle {
                             visible: root.searchContentAvailable
-                            implicitWidth: contentsLabel.implicitWidth + 16
-                            implicitHeight: 22
-                            radius: 4
+                            implicitWidth: contentsLabel.implicitWidth + Sizes.px(16)
+                            implicitHeight: Sizes.px(22)
+                            radius: Sizes.px(4)
                             color: root.searchContent ? Colors.selection
                                  : contentsMouse.containsMouse ? Colors.hover : "transparent"
                             border.color: root.searchContent ? Colors.selection : Colors.border
-                            border.width: 1
+                            border.width: Sizes.line
 
                             Text {
                                 textFormat: Text.PlainText
@@ -397,7 +399,7 @@ Window {
                                 anchors.centerIn: parent
                                 text: qsTr("Contents")
                                 color: root.searchContent ? Colors.selectionText : Colors.textDim
-                                font.pixelSize: 11
+                                font.pixelSize: Sizes.text(11)
                             }
 
                             MouseArea {
@@ -421,13 +423,13 @@ Window {
                                 && (root.currentTab.searchDateRange !== "any"
                                     || root.currentTab.searchTypeFilter !== "any")
 
-                            implicitWidth: filtersLabel.implicitWidth + 16
-                            implicitHeight: 22
-                            radius: 4
+                            implicitWidth: filtersLabel.implicitWidth + Sizes.px(16)
+                            implicitHeight: Sizes.px(22)
+                            radius: Sizes.px(4)
                             color: filtersActive ? Colors.selection
                                  : filtersMouse.containsMouse ? Colors.hover : "transparent"
                             border.color: filtersActive ? Colors.selection : Colors.border
-                            border.width: 1
+                            border.width: Sizes.line
 
                             Text {
                                 textFormat: Text.PlainText
@@ -435,7 +437,7 @@ Window {
                                 anchors.centerIn: parent
                                 text: qsTr("Filters")
                                 color: parent.filtersActive ? Colors.selectionText : Colors.textDim
-                                font.pixelSize: 11
+                                font.pixelSize: Sizes.text(11)
                             }
 
                             MouseArea {
@@ -454,14 +456,14 @@ Window {
                             Popup {
                                 id: filterPopover
 
-                                y: parent.height + 10
+                                y: parent.height + Sizes.px(10)
                                 x: parent.width - width
-                                width: 330
-                                padding: 14
+                                width: Sizes.px(330)
+                                padding: Sizes.px(14)
                                 background: Rectangle {
                                     color: Colors.chrome
                                     border.color: Colors.border
-                                    border.width: 1
+                                    border.width: Sizes.line
                                     radius: Colors.radius
                                 }
 
@@ -499,22 +501,22 @@ Window {
                                      qsTr("Text Files"), qsTr("Videos")]
 
                                 contentItem: Column {
-                                    spacing: 10
+                                    spacing: Sizes.px(10)
 
                                     Text {
                                         textFormat: Text.PlainText
                                         text: qsTr("When")
                                         color: Colors.text
-                                        font.pixelSize: 12
+                                        font.pixelSize: Sizes.text(12)
                                         font.bold: true
                                     }
 
                                     Row {
-                                        spacing: 8
+                                        spacing: Sizes.px(8)
 
                                         ComboBox {
                                             id: rangeCombo
-                                            width: 150
+                                            width: Sizes.px(150)
                                             model: filterPopover.rangeLabels
                                             onActivated: root.currentTab.searchDateRange =
                                                 filterPopover.rangeValues[currentIndex]
@@ -522,7 +524,7 @@ Window {
 
                                         ComboBox {
                                             id: kindCombo
-                                            width: 132
+                                            width: Sizes.px(132)
                                             enabled: rangeCombo.currentIndex > 0
                                             model: filterPopover.kindLabels
                                             onActivated: root.currentTab.searchDateKind =
@@ -534,13 +536,13 @@ Window {
                                         textFormat: Text.PlainText
                                         text: qsTr("What")
                                         color: Colors.text
-                                        font.pixelSize: 12
+                                        font.pixelSize: Sizes.text(12)
                                         font.bold: true
                                     }
 
                                     ComboBox {
                                         id: typeCombo
-                                        width: 290
+                                        width: Sizes.px(290)
                                         model: filterPopover.typeLabels
                                         onActivated: root.currentTab.searchTypeFilter =
                                             filterPopover.typeValues[currentIndex]
@@ -566,14 +568,14 @@ Window {
                 ToolbarButton {
                     id: viewOptionsButton
                     symbol: "▼"
-                    symbolSize: 12
+                    symbolSize: Sizes.px(12)
                     tip: "View options"
                     onTriggered: viewOptionsMenu.popup(viewOptionsButton, 0, viewOptionsButton.height)
                 }
 
                 ToolbarButton {
                     symbol: "✕"
-                    symbolSize: 13
+                    symbolSize: Sizes.px(13)
                     tip: "Close window (Ctrl+Shift+W)"
                     onTriggered: root.close()
                 }
@@ -583,14 +585,14 @@ Window {
         // Tab strip, hidden when there is only one tab — same as Nautilus.
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: visible ? 32 : 0
+            Layout.preferredHeight: visible ? Sizes.px(32) : 0
             visible: tabModel.count > 1
             color: Colors.chrome
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: 6
-                spacing: 2
+                anchors.leftMargin: Sizes.px(6)
+                spacing: Sizes.px(2)
 
                 Repeater {
                     model: tabModel
@@ -601,21 +603,21 @@ Window {
                         required property string tabTitle
 
                         width: Math.min(200, Math.max(120, root.width / tabModel.count - 8))
-                        height: 28
+                        height: Sizes.px(28)
                         anchors.verticalCenter: parent.verticalCenter
-                        radius: 4
+                        radius: Sizes.px(4)
                         color: index === stack.currentIndex ? Colors.window
                              : tabMouse.containsMouse ? Colors.hover : "transparent"
 
                         Text {
                             textFormat: Text.PlainText
                             anchors.left: parent.left
-                            anchors.leftMargin: 10
+                            anchors.leftMargin: Sizes.px(10)
                             anchors.right: closeButton.left
                             anchors.verticalCenter: parent.verticalCenter
                             text: tabTitle || Platform.baseName(tabPath) || "/"
                             color: index === stack.currentIndex ? Colors.text : Colors.textDim
-                            font.pixelSize: 12
+                            font.pixelSize: Sizes.text(12)
                             elide: Text.ElideRight
                         }
 
@@ -628,16 +630,16 @@ Window {
                             z: 1
 
                             anchors.right: parent.right
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: Sizes.px(8)
                             anchors.verticalCenter: parent.verticalCenter
                             text: "×"
                             color: closeMouse.containsMouse ? Colors.text : Colors.textDim
-                            font.pixelSize: 14
+                            font.pixelSize: Sizes.text(14)
 
                             MouseArea {
                                 id: closeMouse
                                 anchors.fill: parent
-                                anchors.margins: -4
+                                anchors.margins: Sizes.px(-4)
                                 hoverEnabled: true
                                 onClicked: root.closeTab(index)
                             }
@@ -692,7 +694,7 @@ Window {
 
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: 200
+                width: Sizes.px(200)
                 x: root.sidebarVisible ? 0 : -width
                 z: 2
                 visible: root.sidebarVisible || x > -width
@@ -780,30 +782,30 @@ Window {
         // records the address as a known connection, then navigates into it.
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: visible ? 44 : 0
+            Layout.preferredHeight: visible ? Sizes.px(44) : 0
             visible: root.viewingNetwork
             color: Colors.chrome
 
             Rectangle {
                 width: parent.width
-                height: 1
+                height: Sizes.px(1)
                 color: Colors.border
             }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                spacing: 8
+                anchors.leftMargin: Sizes.px(12)
+                anchors.rightMargin: Sizes.px(12)
+                spacing: Sizes.px(8)
 
                 TextField {
                     id: serverField
 
                     Layout.fillWidth: true
-                    Layout.maximumWidth: 420
-                    Layout.preferredHeight: 30
+                    Layout.maximumWidth: Sizes.px(420)
+                    Layout.preferredHeight: Sizes.px(30)
                     color: Colors.text
-                    font.pixelSize: 13
+                    font.pixelSize: Sizes.text(13)
                     placeholderText: qsTr("Server address")
                     selectByMouse: true
                     onAccepted: root.connectToServer()
@@ -830,56 +832,56 @@ Window {
                         id: protocolsPopover
 
                         x: parent.width - width
-                        y: -height - 6
-                        padding: 16
+                        y: -height - Sizes.px(6)
+                        padding: Sizes.px(16)
 
                         contentItem: Column {
-                            spacing: 10
+                            spacing: Sizes.px(10)
 
                             Text {
                                 textFormat: Text.PlainText
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: qsTr("Server Addresses")
                                 color: Colors.text
-                                font.pixelSize: 14
+                                font.pixelSize: Sizes.text(14)
                                 font.bold: true
                             }
 
                             Text {
                                 textFormat: Text.PlainText
-                                width: 320
+                                width: Sizes.px(320)
                                 text: qsTr("Server addresses are made up of a protocol prefix and an address. Examples:")
                                 color: Colors.textDim
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
                                 wrapMode: Text.WordWrap
                             }
 
                             Text {
                                 textFormat: Text.PlainText
-                                width: 320
+                                width: Sizes.px(320)
                                 text: "smb://gnome.org, ssh://192.168.0.1, ftp://[2001:db8::1]"
                                 color: Colors.text
-                                font.pixelSize: 12
+                                font.pixelSize: Sizes.text(12)
                                 wrapMode: Text.WrapAnywhere
                             }
 
                             GridLayout {
                                 columns: 2
-                                columnSpacing: 24
-                                rowSpacing: 4
+                                columnSpacing: Sizes.px(24)
+                                rowSpacing: Sizes.px(4)
 
                                 Text {
                                     textFormat: Text.PlainText
                                     text: qsTr("Available Protocols")
                                     color: Colors.text
-                                    font.pixelSize: 12
+                                    font.pixelSize: Sizes.text(12)
                                     font.bold: true
                                 }
                                 Text {
                                     textFormat: Text.PlainText
                                     text: qsTr("Prefix")
                                     color: Colors.text
-                                    font.pixelSize: 12
+                                    font.pixelSize: Sizes.text(12)
                                     font.bold: true
                                 }
 
@@ -890,7 +892,7 @@ Window {
                                         textFormat: Text.PlainText
                                         text: modelData.text
                                         color: modelData.dim ? Colors.textDim : Colors.text
-                                        font.pixelSize: 12
+                                        font.pixelSize: Sizes.text(12)
                                     }
                                 }
                             }
@@ -904,21 +906,21 @@ Window {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 24
+            Layout.preferredHeight: Sizes.px(24)
             color: Colors.chrome
 
             Rectangle {
                 width: parent.width
-                height: 1
+                height: Sizes.px(1)
                 color: Colors.border
             }
 
             Text {
                 textFormat: Text.PlainText
                 anchors.left: parent.left
-                anchors.leftMargin: 12
+                anchors.leftMargin: Sizes.px(12)
                 anchors.right: parent.right
-                anchors.rightMargin: 12
+                anchors.rightMargin: Sizes.px(12)
                 anchors.verticalCenter: parent.verticalCenter
                 // A long selected name gives up its middle, keeping the start
                 // and the extension (and the "(copy)" before it).
@@ -931,18 +933,18 @@ Window {
                 color: !FileOperations.busy
                        && (FileOperations.lastError !== "" || root.flashText !== "")
                        ? Colors.error : Colors.textDim
-                font.pixelSize: 11
+                font.pixelSize: Sizes.text(11)
             }
 
             Row {
                 anchors.right: parent.right
-                anchors.rightMargin: 12
+                anchors.rightMargin: Sizes.px(12)
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 10
+                spacing: Sizes.px(10)
                 visible: FileOperations.busy
 
                 ProgressBar {
-                    width: 160
+                    width: Sizes.px(160)
                     anchors.verticalCenter: parent.verticalCenter
                     from: 0
                     to: 1
@@ -955,12 +957,12 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Cancel")
                     color: cancelMouse.containsMouse ? Colors.text : Colors.accent
-                    font.pixelSize: 11
+                    font.pixelSize: Sizes.text(11)
 
                     MouseArea {
                         id: cancelMouse
                         anchors.fill: parent
-                        anchors.margins: -6
+                        anchors.margins: Sizes.px(-6)
                         hoverEnabled: true
                         onClicked: FileOperations.cancel()
                     }
@@ -1387,7 +1389,9 @@ Window {
         property var choices: []
         title: qsTr("Server verification")
         anchors.centerIn: Overlay.overlay
-        width: Math.min(500, root.width - 32)
+        width: Math.min(Sizes.px(500), root.width - Sizes.px(32))
+        margins: Sizes.px(8) // crow-files
+        height: Sizes.fitValue(implicitHeight, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files
         modal: true
         closePolicy: Popup.CloseOnEscape
         standardButtons: Dialog.Cancel
@@ -1395,10 +1399,11 @@ Window {
         onClosed: root.returnFocusToView()
         Column {
             width: parent.width
-            spacing: 12
+            spacing: Sizes.px(12)
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
+                font.pixelSize: Sizes.body // crow-files: size tokens
                 text: mountQuestion.message
                 wrapMode: Text.Wrap
                 color: Colors.text
@@ -1565,13 +1570,13 @@ Window {
 
         // Both views resize their icons, with separate sizes per tab.
         Item {
-            implicitWidth: 220
-            implicitHeight: 36
+            implicitWidth: Sizes.px(220)
+            implicitHeight: Sizes.px(36)
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 6
+                anchors.leftMargin: Sizes.px(14)
+                anchors.rightMargin: Sizes.px(6)
                 spacing: 0
 
                 Text {
@@ -1579,19 +1584,19 @@ Window {
                     Layout.fillWidth: true
                     text: qsTr("Icon Size")
                     color: Colors.text
-                    font.pixelSize: 13
+                    font.pixelSize: Sizes.text(13)
                 }
 
                 ToolbarButton {
                     symbol: "−"
-                    tip: "Zoom out (Ctrl+-)"
+                    tip: "Smaller icons" // crow-files: Ctrl+- now zooms everything
                     enabled: root.currentTab && root.currentTab.zoom > root.currentTab.minimumZoom
                     onTriggered: root.currentTab.zoomOut()
                 }
 
                 ToolbarButton {
                     symbol: "+"
-                    tip: "Zoom in (Ctrl++)"
+                    tip: "Larger icons" // crow-files: Ctrl++ now zooms everything
                     enabled: root.currentTab && root.currentTab.zoom < root.currentTab.maximumZoom
                     onTriggered: root.currentTab.zoomIn()
                 }
@@ -2253,10 +2258,11 @@ Window {
 
     Shortcut { sequence: "Ctrl+1"; onActivated: root.setViewMode("list") }
     Shortcut { sequence: "Ctrl+2"; onActivated: root.setViewMode("icon") }
-    Shortcut { sequence: "Ctrl++"; onActivated: if (root.currentTab) root.currentTab.zoomIn() }
-    Shortcut { sequence: "Ctrl+="; onActivated: if (root.currentTab) root.currentTab.zoomIn() }
-    Shortcut { sequence: "Ctrl+-"; onActivated: if (root.currentTab) root.currentTab.zoomOut() }
-    Shortcut { sequence: "Ctrl+0"; onActivated: if (root.currentTab) root.currentTab.resetZoom() }
+    // crow-files: Ctrl +/−/0 zoom text and icons in every window (was: icon size only).
+    Shortcut { sequence: "Ctrl++"; onActivated: Sizes.appearance.zoomIn() }
+    Shortcut { sequence: "Ctrl+="; onActivated: Sizes.appearance.zoomIn() }
+    Shortcut { sequence: "Ctrl+-"; onActivated: Sizes.appearance.zoomOut() }
+    Shortcut { sequence: "Ctrl+0"; onActivated: Sizes.appearance.resetZoom() }
 
     // The drop hint: a small label just above the drag image saying what
     // letting go will do here — "Move to “Photos”", "Copy to “Photos”",
@@ -2273,15 +2279,15 @@ Window {
 
         z: 1000
         visible: DragDrop.active && DragDrop.text !== ""
-        x: Math.max(gap, Math.min(DragDrop.x - 28, root.width - width - gap))
-        y: Math.max(gap, Math.min(DragDrop.y - 28 - gap - height, root.height - height - gap))
-        width: dropHintLabel.implicitWidth + 20
-        height: 24
+        x: Math.max(gap, Math.min(DragDrop.x - Sizes.px(28), root.width - width - gap))
+        y: Math.max(gap, Math.min(DragDrop.y - Sizes.px(28) - gap - height, root.height - height - gap))
+        width: dropHintLabel.implicitWidth + Sizes.px(20)
+        height: Sizes.px(24)
         radius: Colors.radius
         // Opaque like the drag card: a hint must not fade with the window.
         color: Qt.alpha(Colors.chrome, 1)
         border.color: Colors.border
-        border.width: 1
+        border.width: Sizes.line
 
         Text {
             id: dropHintLabel
@@ -2290,7 +2296,8 @@ Window {
             anchors.centerIn: parent
             text: DragDrop.text
             color: Colors.text
-            font.pixelSize: 12
+            font.pixelSize: Sizes.text(12)
         }
     }
+    CrowOverlay {} // crow-files: Ctrl + scroll, zoom percentage, settings notice
 }

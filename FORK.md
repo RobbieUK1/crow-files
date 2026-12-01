@@ -18,23 +18,26 @@ separately and never conflict with upstream merges.
 | File | Why |
 | --- | --- |
 | `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off |
-| `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits |
+| `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits. Phase 3: `ApplicationWindow` instead of `Window` (passes the zoomed font to controls and dialogs); Ctrl +/−/0 zoom everything; the View options −/+ say "Smaller/Larger icons"; a `CrowOverlay`; sizes converted to size tokens |
 | `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
 | `README.md` | Crow Files header crediting omanta and 28allday, with links |
 | `packaging/omanta.desktop` | Launcher name "Crow Files" (file name and `Exec` unchanged) |
 | `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta |
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
+| `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts and a `CrowOverlay`, as in `Main.qml`; sizes converted to size tokens |
+| `qml/Colors.qml` | `radius` and `rowHeight` are size tokens |
+| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus a check that Ctrl +/−/0 scale text, icons and rows; starts each run at 100% |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
-| `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code |
+| `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml` and `qml/CrowOverlay.qml` added to the QML file list (Sizes as a singleton) |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
 | `src/Application.cpp` | "Is it a folder?" when opening windows goes through `crow::pathKind` (never waits long on Drive/NAS) |
-| `src/Platform.{h,cpp}` | `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
+| `src/Platform.{h,cpp}` | `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
 | `src/Location.cpp` | `parent()` worked out from the path text: `QDir::cdUp()` stat'ed the parent and froze the window on a dead mount (also an upstream bug) |
 | `src/DirectoryModel.{h,cpp}` | Drive/NAS folders are handed to `crow::NetworkFolder` (hooks in `beginLoad`, `armMonitor` and the two listing callbacks): polled instead of watched with inotify, shown from memory when unreachable, and listed with `NetworkFolder::listingAttributes()` (no file reads) |
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
 | `src/FileOperationWorker.cpp` | File copies go through `crow::withRetry` (Drive/NAS: retried after a dropped connection); `copyStaged` reports temporary folders it couldn't remove, which are removed afterwards |
 | `src/FileOperations.{h,cpp}` | A `crow::TransferPace` words slow or stalled Drive/NAS copies on the progress line |
-| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button |
+| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button; sizes converted to size tokens |
 | `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too. Also a `setCrowHook` hook in `ThumbnailProvider`, which hands Drive/NAS requests to `crow/app/ThumbHandoff` |
 
 ## Files added by the fork
@@ -61,6 +64,10 @@ separately and never conflict with upstream merges.
 | `crow/app/FolderMemory.*` | What each Drive/NAS folder last contained, in `~/.cache/crow-files/listings/` |
 | `crow/app/NetworkTransfer.*` | Network-safe copies: retry on "couldn't get there" errors, removal of leftover temporary folders, the slow-transfer wording |
 | `crow/app/SidebarStatus.*` | The sidebar indicators: Drive/NAS reachability (checked every 30 s) and watched-folder thumbnail progress (crow-thumbd's status) |
+| `crow/app/Appearance.*` | `~/.config/crow-files/settings.toml`: the zoom level (50–300%), reloaded live, last good settings kept on a mistake |
+| `qml/Sizes.qml` | The size tokens: `Sizes.text(n)`, `Sizes.px(n)`, `Sizes.body`, `Sizes.line`, `Sizes.fit(n, room)` |
+| `qml/CrowOverlay.qml` | Over each window: Ctrl + scroll zoom, the brief zoom percentage, the settings.toml notice |
+| `tests/crow/tst_appearance.cpp` | settings.toml: parsing, steps and limits, saving, live hand edits, mistakes |
 | `crow/app/AppHealth.*` | The window's shared `LocationHealth` |
 | `crow/app/StallWatch.*` | With `CROW_STALL_LOG=FILE`, logs every time the window's thread is late by over 100 ms (the freeze check) |
 | `tests/crow/tst_nofreeze.cpp` | Every path check and folder-model call the window makes, against a frozen crow-slowfs mount: each must answer within 100 ms |
@@ -87,7 +94,20 @@ separately and never conflict with upstream merges.
 
 ## Converted to size tokens (phase 3)
 
-None yet.
+Every QML file in `qml/` (phase 3 step 1): fixed font sizes became
+`Sizes.text(n)`, fixed lengths `Sizes.px(n)` (n is omanta's size at 100%),
+hairline borders `Sizes.line`. Dialogs also got `margins`, `clip` and a
+width/height that fits the window (`Sizes.fit`). Only the windows' own
+default and minimum sizes stay in screen pixels, so a zoomed window still
+fits the screen. Each file's edits are marked only where the logic changed
+(the token swaps themselves are unmarked, to keep the diff readable).
+
+`AboutDialog`, `BatchRenameDialog`, `Colors`, `CompressDialog`,
+`ConfirmDialog`, `ConflictDialog`, `CredentialDialog`, `DialogCloseButton`,
+`FileIconView`, `FileListView`, `FilePicker`, `FolderPickerDialog`, `Main`,
+`OpsPie`, `PathBar`, `PreferencesDialog`, `PromptDialog`, `PropertiesDialog`,
+`ShortcutsDialog`, `Sidebar`, `Tab`, `TabPanes`, `ToolbarButton`,
+`VisibleColumnsDialog`.
 
 ## Merging upstream
 

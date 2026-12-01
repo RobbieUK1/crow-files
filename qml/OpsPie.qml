@@ -11,8 +11,8 @@ Canvas {
 
     readonly property color accentNow: Colors.accent
 
-    width: 14
-    height: 14
+    width: Sizes.px(14)
+    height: Sizes.px(14)
     anchors.verticalCenter: parent.verticalCenter
 
     onFractionChanged: requestPaint()
@@ -25,7 +25,7 @@ Canvas {
         const cx = width / 2;
         const cy = height / 2;
         const r = width / 2 - 1;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.5 * Sizes.zoom; // crow-files: size tokens
         ctx.strokeStyle = Colors.textDim;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, 2 * Math.PI);
@@ -35,7 +35,7 @@ Canvas {
         ctx.moveTo(cx, cy);
         const sweep = done ? 2 * Math.PI
                            : 2 * Math.PI * Math.max(0.03, fraction);
-        ctx.arc(cx, cy, r - 2, -Math.PI / 2, -Math.PI / 2 + sweep);
+        ctx.arc(cx, cy, r - Sizes.px(2), -Math.PI / 2, -Math.PI / 2 + sweep);
         ctx.closePath();
         ctx.fill();
     }

@@ -2,6 +2,7 @@
 
 #include "QuickStat.h"
 #include "SidebarStatus.h" // crow-files
+#include "Appearance.h" // crow-files
 #include "Applications.h"
 #include "ArchiveEngine.h"
 #include "Location.h"
@@ -27,6 +28,12 @@ Platform::Platform(QObject *parent)
         ++m_crowStatusRevision;
         Q_EMIT crowStatusChanged();
     });
+}
+
+// crow-files
+QObject *Platform::crowAppearance() const
+{
+    return &crow::Appearance::instance();
 }
 
 // crow-files

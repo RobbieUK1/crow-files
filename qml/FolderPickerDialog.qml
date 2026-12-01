@@ -16,8 +16,10 @@ Dialog {
     signal picked(string path)
 
     anchors.centerIn: Overlay.overlay
-    width: 480
-    height: 460
+    margins: Sizes.px(8) // crow-files: a zoomed dialog never runs past the window's edges
+    clip: true // crow-files: and nothing inside it runs past its own edges
+    width: Sizes.fit(480, Overlay.overlay ? Overlay.overlay.width : 0) // crow-files: fits the window
+    height: Sizes.fit(460, Overlay.overlay ? Overlay.overlay.height : 0) // crow-files: fits the window
     modal: true
     closePolicy: Popup.CloseOnEscape
 
@@ -77,7 +79,7 @@ Dialog {
     }
 
     contentItem: Column {
-        spacing: 8
+        spacing: Sizes.px(8)
 
         Text {
             textFormat: Text.PlainText
@@ -85,13 +87,13 @@ Dialog {
             width: parent.width
             text: root.prompt
             color: Colors.text
-            font.pixelSize: 13
+            font.pixelSize: Sizes.text(13)
             elide: Text.ElideMiddle
         }
 
         Row {
             width: parent.width
-            spacing: 8
+            spacing: Sizes.px(8)
 
             ToolbarButton {
                 symbol: "⬆"
@@ -101,11 +103,11 @@ Dialog {
 
             Text {
                 textFormat: Text.PlainText
-                width: parent.width - 40
+                width: parent.width - Sizes.px(40)
                 anchors.verticalCenter: parent.verticalCenter
                 text: picker.path
                 color: Colors.textDim
-                font.pixelSize: 12
+                font.pixelSize: Sizes.text(12)
                 elide: Text.ElideMiddle
             }
         }
@@ -115,14 +117,14 @@ Dialog {
             height: parent.height - y
             color: "transparent"
             border.color: Colors.border
-            border.width: 1
+            border.width: Sizes.line
             radius: Colors.radius
 
             ListView {
                 id: list
 
                 anchors.fill: parent
-                anchors.margins: 4
+                anchors.margins: Sizes.px(4)
                 clip: true
                 model: proxy
                 currentIndex: -1
@@ -144,7 +146,7 @@ Dialog {
                     anchors.centerIn: parent
                     text: qsTr("No folders here")
                     color: Colors.textDim
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                 }
 
                 delegate: Rectangle {
@@ -153,7 +155,7 @@ Dialog {
                     required property string iconSource
 
                     width: list.width
-                    height: 28
+                    height: Sizes.px(28)
                     radius: Colors.radius
                     color: list.currentIndex === index ? Colors.selection
                          : pickMouse.containsMouse ? Colors.hover : "transparent"
@@ -161,23 +163,23 @@ Dialog {
                     Image {
                         id: rowIcon
                         anchors.left: parent.left
-                        anchors.leftMargin: 8
+                        anchors.leftMargin: Sizes.px(8)
                         anchors.verticalCenter: parent.verticalCenter
                         source: iconSource
-                        sourceSize: Qt.size(16, 16)
+                        sourceSize: Qt.size(Sizes.px(16), Sizes.px(16))
                     }
 
                     Text {
                         textFormat: Text.PlainText
                         anchors.left: rowIcon.right
-                        anchors.leftMargin: 8
+                        anchors.leftMargin: Sizes.px(8)
                         anchors.right: parent.right
-                        anchors.rightMargin: 8
+                        anchors.rightMargin: Sizes.px(8)
                         anchors.verticalCenter: parent.verticalCenter
                         text: displayName
                         color: list.currentIndex === index ? Colors.selectionText
                                                            : Colors.text
-                        font.pixelSize: 13
+                        font.pixelSize: Sizes.text(13)
                         elide: Text.ElideRight
                     }
 

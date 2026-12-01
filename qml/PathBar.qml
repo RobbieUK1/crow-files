@@ -29,7 +29,7 @@ FocusScope {
         return "drive-harddisk";
     }
 
-    implicitHeight: 32
+    implicitHeight: Sizes.px(32)
 
     function beginEditing() {
         editing = true;
@@ -57,7 +57,7 @@ FocusScope {
         radius: Colors.radius
         color: Colors.window
         border.color: root.editing ? Colors.accent : Colors.border
-        border.width: 1
+        border.width: Sizes.line
     }
 
     // GitHub #10: a click on the pill's empty space types a path, as in
@@ -75,11 +75,11 @@ FocusScope {
         id: placeGlyph
 
         anchors.left: parent.left
-        anchors.leftMargin: 9
+        anchors.leftMargin: Sizes.px(9)
         anchors.verticalCenter: parent.verticalCenter
-        width: 14
-        height: 14
-        sourceSize: Qt.size(28, 28)
+        width: Sizes.px(14)
+        height: Sizes.px(14)
+        sourceSize: Qt.size(Sizes.px(28), Sizes.px(28))
         visible: !root.editing
         source: Colors.tint("image://fileicon/" + root.placeIcon, Colors.text)
     }
@@ -88,8 +88,8 @@ FocusScope {
         id: crumbFlick
 
         anchors.fill: parent
-        anchors.leftMargin: 28
-        anchors.rightMargin: 28
+        anchors.leftMargin: Sizes.px(28)
+        anchors.rightMargin: Sizes.px(28)
         visible: !root.editing
         clip: true
         contentWidth: crumbRow.width
@@ -131,16 +131,16 @@ FocusScope {
                         visible: index > 0
                         text: "/"
                         color: Colors.textDim
-                        font.pixelSize: 13
-                        leftPadding: 2
-                        rightPadding: 2
+                        font.pixelSize: Sizes.text(13)
+                        leftPadding: Sizes.px(2)
+                        rightPadding: Sizes.px(2)
                     }
 
                     Rectangle {
-                        height: 24
-                        width: crumbLabel.width + 14
+                        height: Sizes.px(24)
+                        width: crumbLabel.width + Sizes.px(14)
                         anchors.verticalCenter: parent.verticalCenter
-                        radius: 4
+                        radius: Sizes.px(4)
                         color: crumbMouse.containsMouse ? Colors.hover : "transparent"
 
                         Text {
@@ -152,7 +152,7 @@ FocusScope {
                             // are; asking Platform again would re-walk the whole
                             // path once per crumb, on every re-evaluation.
                             color: index === crumbs.count - 1 ? Colors.text : Colors.textDim
-                            font.pixelSize: 13
+                            font.pixelSize: Sizes.text(13)
                         }
 
                         MouseArea {
@@ -176,11 +176,11 @@ FocusScope {
         id: kebab
 
         anchors.right: parent.right
-        anchors.rightMargin: 5
+        anchors.rightMargin: Sizes.px(5)
         anchors.verticalCenter: parent.verticalCenter
-        width: 22
-        height: 24
-        radius: 4
+        width: Sizes.px(22)
+        height: Sizes.px(24)
+        radius: Sizes.px(4)
         visible: !root.editing && root.showMenu
         color: kebabMouse.containsMouse ? Colors.hover : "transparent"
 
@@ -188,14 +188,14 @@ FocusScope {
         // to the pixel grid one by one and come out unevenly spaced.
         Column {
             anchors.centerIn: parent
-            spacing: 2
+            spacing: Sizes.px(2)
 
             Repeater {
                 model: 3
 
                 Rectangle {
-                    width: 3
-                    height: 3
+                    width: Sizes.px(3)
+                    height: Sizes.px(3)
                     radius: 1.5
                     color: Colors.text
                 }
@@ -217,8 +217,8 @@ FocusScope {
         anchors.fill: parent
         visible: root.editing
         color: Colors.text
-        font.pixelSize: 13
-        leftPadding: 10
+        font.pixelSize: Sizes.text(13)
+        leftPadding: Sizes.px(10)
         background: null
         selectByMouse: true
 

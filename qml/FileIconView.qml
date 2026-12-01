@@ -9,16 +9,17 @@ Item {
     required property var tab
 
     property alias currentIndex: view.currentIndex
-    readonly property int iconSize: root.tab.zoom
-    readonly property int cellW: iconSize + 46
-    readonly property int cellH: iconSize + 52 + captions.length * 14
+    // crow-files: the icon size chosen for the grid, times the zoom level.
+    readonly property int iconSize: Sizes.px(root.tab.zoom)
+    readonly property int cellW: iconSize + Sizes.px(46)
+    readonly property int cellH: iconSize + Sizes.px(52) + captions.length * Sizes.px(14)
 
     // Nautilus's graded caption reveal — "More information will appear when
     // zooming closer": none at 32–48, one at 64–80, two at 96–112, all
     // three at 128.
-    readonly property int captionSlots: iconSize >= 128 ? 3
-                                      : iconSize >= 96 ? 2
-                                      : iconSize >= 64 ? 1 : 0
+    readonly property int captionSlots: root.tab.zoom >= 128 ? 3 // crow-files: by icon size, not zoom
+                                      : root.tab.zoom >= 96 ? 2
+                                      : root.tab.zoom >= 64 ? 1 : 0
     readonly property var captions: {
         const out = [];
         const chosen = Settings.iconCaptions;
@@ -73,7 +74,7 @@ Item {
         id: view
 
         anchors.fill: parent
-        anchors.margins: 8
+        anchors.margins: Sizes.px(8)
         model: root.tab.files
         cellWidth: root.cellW
         cellHeight: root.cellH
@@ -120,7 +121,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                anchors.margins: 3
+                anchors.margins: Sizes.px(3)
                 radius: Colors.radius
                 color: root.tab.isSelected(cell.name) ? Colors.selection
                      : cellMouse.containsMouse ? Colors.hover
@@ -133,10 +134,10 @@ Item {
                 // two-line name, so neighbouring icons sat at different
                 // heights. 8 is where a two-line cell's icon already sat.
                 anchors.top: parent.top
-                anchors.topMargin: 8
+                anchors.topMargin: Sizes.px(8)
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 6
-                width: parent.width - 12
+                spacing: Sizes.px(6)
+                width: parent.width - Sizes.px(12)
                 // Cut and waiting for a paste: dimmed, as in Nautilus. In the
                 // file chooser, so is a file the chosen type rules out.
                 opacity: (Clipboard.revision >= 0 && (Clipboard.isCutPath(cell.filePath)
@@ -189,7 +190,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     text: cell.displayName
                     color: root.tab.isSelected(cell.name) ? Colors.selectionText : Colors.text
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                     elide: Text.ElideRight
                     maximumLineCount: 2
                     wrapMode: Text.Wrap
@@ -207,7 +208,7 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                         text: root.captionText(modelData, cell)
                         color: root.tab.isSelected(cell.name) ? Colors.selectionText : Colors.textDim
-                        font.pixelSize: 10
+                        font.pixelSize: Sizes.text(10)
                         elide: Text.ElideMiddle
                     }
                 }
@@ -226,10 +227,10 @@ Item {
                 objectName: "fullName"
                 visible: label.truncated && root.tab.selectionCount === 1
                          && root.tab.isSelected(cell.name)
-                x: body.x + label.x - 3
-                y: body.y + label.y - 2
-                width: label.width + 6
-                height: fullText.implicitHeight + 4
+                x: body.x + label.x - Sizes.px(3)
+                y: body.y + label.y - Sizes.px(2)
+                width: label.width + Sizes.px(6)
+                height: fullText.implicitHeight + Sizes.px(4)
                 radius: Colors.radius
                 color: Colors.selection
 
@@ -238,13 +239,13 @@ Item {
 
                     textFormat: Text.PlainText
                     anchors.fill: parent
-                    anchors.margins: 2
-                    anchors.leftMargin: 3
-                    anchors.rightMargin: 3
+                    anchors.margins: Sizes.px(2)
+                    anchors.leftMargin: Sizes.px(3)
+                    anchors.rightMargin: Sizes.px(3)
                     horizontalAlignment: Text.AlignHCenter
                     text: cell.displayName
                     color: Colors.selectionText
-                    font.pixelSize: 12
+                    font.pixelSize: Sizes.text(12)
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
             }
@@ -266,11 +267,11 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                anchors.margins: 3
+                anchors.margins: Sizes.px(3)
                 visible: cellDrop.containsDrag
                 color: "transparent"
                 border.color: Colors.accent
-                border.width: 1
+                border.width: Sizes.line
                 radius: Colors.radius
             }
 
@@ -424,6 +425,6 @@ Item {
         height: Math.abs(rubber.curY - (rubber.originY - view.contentY))
         color: Qt.alpha(Colors.accent, 0.12)
         border.color: Colors.accent
-        border.width: 1
+        border.width: Sizes.line
     }
 }
