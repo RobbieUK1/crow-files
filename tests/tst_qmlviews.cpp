@@ -257,6 +257,28 @@ static void checkListIconSizing(QQuickWindow *window, QQuickItem *tab,
     QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
     QTRY_COMPARE(findItem(tab, "previewPath", path)->width(), 18);
     QTRY_COMPARE(window->property("font").value<QFont>().pixelSize(), bodyAt100);
+
+    // crow-files: dragging the sidebar's edge resizes it, it's remembered
+    // at 100% (so zoom still scales it), and a double-click restores it.
+    auto *resizer = findItem(window->contentItem(), "objectName", QStringLiteral("sidebarResizer"));
+    QVERIFY(resizer);
+    auto *bar = resizer->property("sidebar").value<QQuickItem *>();
+    QVERIFY(bar);
+    QTRY_VERIFY(resizer->isVisible());
+    QCOMPARE(bar->width(), 200);
+    const QPoint grip = resizer->mapToScene(QPointF(resizer->width() / 2, resizer->height() / 2)).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, grip);
+    QTest::mouseMove(window, grip + QPoint(40, 0), 20);
+    QTest::mouseMove(window, grip + QPoint(80, 0), 20);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, grip + QPoint(80, 0));
+    QTRY_COMPARE(bar->width(), 280);
+    QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+    QTRY_COMPARE(bar->width(), 308); // 280 at 110%
+    QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
+    QTRY_COMPARE(bar->width(), 280);
+    const QPoint moved = resizer->mapToScene(QPointF(resizer->width() / 2, resizer->height() / 2)).toPoint();
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, moved);
+    QTRY_COMPARE(bar->width(), 200);
     QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
     QTRY_COMPARE(tab->property("zoom").toInt(), 80);
 

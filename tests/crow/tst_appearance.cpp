@@ -54,9 +54,15 @@ private Q_SLOTS:
         QVERIFY(!AppearanceValues::parse("[appearance\n", &kept, &error));
         QVERIFY2(error.startsWith(QStringLiteral("line 1:")), qPrintable(error));
 
+        QVERIFY(AppearanceValues::parse("[appearance]\nsidebar_width = 260\n", &v, &error));
+        QCOMPARE(v.sidebarWidth, 260);
+        QVERIFY(!AppearanceValues::parse("[appearance]\nsidebar_width = 20\n", &kept, &error));
+        QVERIFY2(error.contains(QStringLiteral("sidebar_width")), qPrintable(error));
+
         // What the app writes reads back the same.
         AppearanceValues round;
         v.zoomPercent = 230;
+        v.sidebarWidth = 333;
         QVERIFY(AppearanceValues::parse(v.render(), &round, &error));
         QCOMPARE(round, v);
     }
@@ -79,6 +85,16 @@ private Q_SLOTS:
         look.resetZoom();
         QCOMPARE(look.zoomPercent(), 100);
         QCOMPARE(look.zoom(), 1.0);
+
+        // The sidebar's width: its own signal (the zoom badge stays away).
+        QSignalSpy zoomed(&look, &Appearance::zoomChanged);
+        QSignalSpy widened(&look, &Appearance::sidebarWidthChanged);
+        look.setSidebarWidth(5000);
+        QCOMPARE(look.sidebarWidth(), Appearance::kMaxSidebar);
+        look.setSidebarWidth(1);
+        QCOMPARE(look.sidebarWidth(), Appearance::kMinSidebar);
+        QCOMPARE(widened.count(), 2);
+        QCOMPARE(zoomed.count(), 0);
     }
 
     void savedAndRemembered()

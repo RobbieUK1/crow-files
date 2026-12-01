@@ -69,7 +69,7 @@ Item {
 
     Connections {
         target: overlay.appearance
-        function onChanged() {
+        function onZoomChanged() {
             badge.opacity = 1;
             badgeTimer.restart();
         }

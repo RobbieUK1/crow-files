@@ -115,6 +115,7 @@ set(OMANTA_QML_FILES
     qml/Colors.qml
     qml/Sizes.qml # crow-files: size tokens
     qml/CrowOverlay.qml # crow-files: zoom percentage, settings notice
+    qml/SidebarResizer.qml # crow-files: drag the sidebar's edge
 )
 
 qt_add_executable(omanta src/main.cpp ${OMANTA_SOURCES})

@@ -18,6 +18,9 @@ QtObject {
     readonly property real zoom: appearance ? appearance.zoom : 1
     readonly property int zoomPercent: appearance ? appearance.zoomPercent : 100
 
+    // The sidebar's width (dragged by its edge), scaled by the zoom.
+    readonly property int sidebarWidth: px(appearance ? appearance.sidebarWidth : 200)
+
     // The system interface font, in px at 100%.
     readonly property int baseBody: Qt.application.font.pixelSize > 0
                                     ? Qt.application.font.pixelSize

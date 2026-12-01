@@ -278,6 +278,10 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                                                            width - appTitleMetrics.advanceWidth))
                         TextMetrics { id: appTitleMetrics; font: appTitle.font; text: appTitle.text }
                         text: "Crow Files" // crow-files: fork name
+                        // crow-files: a narrow (resized) sidebar leaves no room for the
+                        // name: hide it rather than draw it over the buttons.
+                        clip: true
+                        opacity: appTitleMetrics.advanceWidth <= width ? 1 : 0
                         color: Colors.text
                         font.pixelSize: Sizes.text(14)
                         font.bold: true
@@ -694,7 +698,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
 
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: Sizes.px(200)
+                // crow-files: the width dragged by its edge (SidebarResizer), never most of the window
+                width: Math.min(Sizes.sidebarWidth, Math.max(Sizes.px(120), parent.width * 0.6))
                 x: root.sidebarVisible ? 0 : -width
                 z: 2
                 visible: root.sidebarVisible || x > -width
@@ -725,6 +730,12 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                     root.sidebarOverlayOpen = false;
                 }
                 onEmptyTrashRequested: emptyTrashConfirm.open()
+            }
+
+            // crow-files: drag the sidebar's edge to resize it.
+            SidebarResizer {
+                sidebar: sidebar
+                active: root.sidebarInline
             }
 
             Item {

@@ -186,6 +186,7 @@ omanta already resizes icons with Ctrl +/−/0, keeps separate list and grid siz
 - Row density (compact, normal, roomy) and an interface font that defaults to the Omarchy theme font.
 - **Implementation:** one zoom factor and the per-area multipliers are exposed to QML as size tokens, alongside `Colors.qml`. Every QML file the fork touches must take its sizes from these tokens. omanta's existing fixed sizes are converted file by file, and each converted file is noted in `FORK.md`.
 - *Built (phase 3 step 1, 2026-12-01):* one zoom level for every window (the file manager, its dialogs, Preferences and the file chooser), 50%–300% in steps of 10, kept in `~/.config/crow-files/settings.toml` (`[appearance] zoom = 100`; hand edits apply at once, a mistake keeps the last good value and shows a notice with the line number). Ctrl + / Ctrl − / Ctrl 0 and Ctrl + scroll change it, with the percentage shown briefly. Every fixed size in omanta's QML is now a size token (`qml/Sizes.qml`), and dialogs shrink to fit a small window. **Decision:** Ctrl +/− used to change only the icon size; they now zoom everything. The icon size for the grid and the list stays separate (View options −/+, "Smaller/Larger icons") and is multiplied by the zoom. Thumbnails stay sharp because the size asked of the cache grows with the zoom (omanta already picks 128/256/512/1024 from the size asked). Checks: `tests/crow/tst_appearance.cpp`, and `tst_qmlviews` (Ctrl +/−/0 scale text, icons and rows).
+- *Added at the owner's request (2026-12-01):* the sidebar's width is adjustable: drag its right edge (in the file manager and the file chooser); double-click the edge for the usual width. It's remembered as `sidebar_width` in settings.toml, at 100% zoom (120–600), so zooming still scales it, and never takes more than 60% of the window. Checks: `tst_appearance`, `tst_qmlviews` (drag, zoom, double-click).
 - *Phase 3 plan:* step 1 zoom everywhere (above); step 2 fine-tuning per area, row density and the interface font (Preferences → Appearance); step 3 Crow themes, the theme choice and per-token colour overrides; step 4 contrast safety.
 
 ## Theming
@@ -227,7 +228,7 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
 - **Entries** can be pinned, renamed, re-iconed, reordered, hidden or moved between sections. Automatic entries (mounts, drives) can be hidden permanently.
 - **Custom entries:** a folder, a saved search, or a filtered view (for example "Drive photos changed this week").
 - **Indicators:** reachability and cache progress (see slow storage above).
-- **Sizing:** width, text size and icon size set separately, on top of zoom.
+- **Sizing:** width, text size and icon size set separately, on top of zoom. (Width: built early, in phase 3 — drag the edge.)
 - GTK bookmarks keep syncing, so bookmarks still work in other apps.
 
 ## Configuration files

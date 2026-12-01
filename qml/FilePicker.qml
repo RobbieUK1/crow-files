@@ -676,7 +676,7 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                 id: sidebar
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: Sizes.px(200)
+                width: Math.min(Sizes.sidebarWidth, Math.max(Sizes.px(120), parent.width * 0.6)) // crow-files: resizable
                 picker: true
                 currentLocation: pane.path
                 mounter: pickerMounter
@@ -685,6 +685,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                     root.returnFocus();
                 }
             }
+
+            SidebarResizer { sidebar: sidebar } // crow-files: drag the sidebar's edge to resize it
 
             Rectangle {
                 anchors.left: sidebar.right

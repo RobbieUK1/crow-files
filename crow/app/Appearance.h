@@ -3,7 +3,8 @@
 // crow-files: the look settings in ~/.config/crow-files/settings.toml (spec:
 // "Sizing and zoom", "Configuration files").
 //
-// Phase 3 step 1: one zoom level for every window, 50%–300% in 10% steps.
+// Phase 3 step 1: one zoom level for every window, 50%–300% in 10% steps,
+// and the sidebar's width.
 // QML reaches it through Platform.crowAppearance; qml/Sizes.qml turns it
 // into the size tokens every view takes its sizes from.
 //
@@ -21,6 +22,7 @@ namespace crow {
 struct AppearanceValues
 {
     int zoomPercent = 100;
+    int sidebarWidth = 200; // px at 100% zoom
 
     bool operator==(const AppearanceValues &) const = default;
 
@@ -33,16 +35,22 @@ struct AppearanceValues
 class Appearance : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(int zoomPercent READ zoomPercent WRITE setZoomPercent NOTIFY changed)
-    Q_PROPERTY(qreal zoom READ zoom NOTIFY changed)
+    Q_PROPERTY(int zoomPercent READ zoomPercent WRITE setZoomPercent NOTIFY zoomChanged)
+    Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
     Q_PROPERTY(int minimumZoom READ minimumZoom CONSTANT)
     Q_PROPERTY(int maximumZoom READ maximumZoom CONSTANT)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    // The sidebar's width at 100% (dragging its edge sets it; zoom scales it).
+    Q_PROPERTY(int sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY sidebarWidthChanged)
+    Q_PROPERTY(int defaultSidebarWidth READ defaultSidebarWidth CONSTANT)
 
 public:
     static constexpr int kMinZoom = 50;
     static constexpr int kMaxZoom = 300;
     static constexpr int kZoomStep = 10;
+    static constexpr int kMinSidebar = 120;
+    static constexpr int kMaxSidebar = 600;
+    static constexpr int kDefaultSidebar = 200;
 
     static Appearance &instance();
     // For tests: a separate instance on another file.
@@ -54,6 +62,9 @@ public:
     int maximumZoom() const { return kMaxZoom; }
     QString problem() const { return m_problem; }
     QString path() const { return m_path; }
+    int sidebarWidth() const { return m_values.sidebarWidth; }
+    int defaultSidebarWidth() const { return kDefaultSidebar; }
+    void setSidebarWidth(int width);
 
     void setZoomPercent(int percent);
     Q_INVOKABLE void zoomIn() { setZoomPercent(snapped(zoomPercent()) + kZoomStep); }
@@ -64,7 +75,9 @@ public:
     void flush();
 
 Q_SIGNALS:
-    void changed();
+    void changed(); // any setting
+    void zoomChanged();
+    void sidebarWidthChanged();
     void problemChanged();
 
 private:

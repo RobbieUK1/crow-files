@@ -51,7 +51,7 @@ bool AppearanceValues::parse(const QByteArray &text, AppearanceValues *out, QStr
             const toml::table *appearance = node->as_table();
             if (!appearance)
                 fail(node, QStringLiteral("\"appearance\" should be a section: [appearance]"));
-            rejectUnknownKeys(*appearance, { "zoom" }, QStringLiteral(" in [appearance]"));
+            rejectUnknownKeys(*appearance, { "zoom", "sidebar_width" }, QStringLiteral(" in [appearance]"));
             if (const toml::node *zoom = appearance->get("zoom")) {
                 const auto v = zoom->value_exact<int64_t>();
                 if (!v || *v < Appearance::kMinZoom || *v > Appearance::kMaxZoom)
@@ -59,6 +59,14 @@ bool AppearanceValues::parse(const QByteArray &text, AppearanceValues *out, QStr
                                    .arg(Appearance::kMinZoom)
                                    .arg(Appearance::kMaxZoom));
                 values.zoomPercent = int(*v);
+            }
+            if (const toml::node *width = appearance->get("sidebar_width")) {
+                const auto v = width->value_exact<int64_t>();
+                if (!v || *v < Appearance::kMinSidebar || *v > Appearance::kMaxSidebar)
+                    fail(width, QStringLiteral("sidebar_width should be a whole number from %1 to %2")
+                                    .arg(Appearance::kMinSidebar)
+                                    .arg(Appearance::kMaxSidebar));
+                values.sidebarWidth = int(*v);
             }
         }
     } catch (const toml::parse_error &e) {
@@ -83,8 +91,14 @@ QByteArray AppearanceValues::render() const
                "[appearance]\n"
                "# Size of text and icons in every window, as a percentage: 50 to 300.\n"
                "# Ctrl + and Ctrl - (or Ctrl + scroll) change it in steps of 10.\n"
-               "zoom = %1\n")
+               "zoom = %1\n"
+               "\n"
+               "# Width of the sidebar at 100%% zoom (drag its right edge to change it;\n"
+               "# double-click the edge for the usual %3). 120 to 600.\n"
+               "sidebar_width = %2\n")
         .arg(zoomPercent)
+        .arg(sidebarWidth)
+        .arg(Appearance::kDefaultSidebar)
         .toUtf8();
 }
 
@@ -151,7 +165,12 @@ void Appearance::load()
     }
     setProblem(QString());
     if (values != m_values) {
+        const AppearanceValues before = m_values;
         m_values = values;
+        if (values.zoomPercent != before.zoomPercent)
+            Q_EMIT zoomChanged();
+        if (values.sidebarWidth != before.sidebarWidth)
+            Q_EMIT sidebarWidthChanged();
         Q_EMIT changed();
     }
 }
@@ -170,6 +189,18 @@ void Appearance::setZoomPercent(int percent)
     if (percent == m_values.zoomPercent)
         return;
     m_values.zoomPercent = percent;
+    Q_EMIT zoomChanged();
+    Q_EMIT changed();
+    m_saveTimer.start();
+}
+
+void Appearance::setSidebarWidth(int width)
+{
+    width = std::clamp(width, kMinSidebar, kMaxSidebar);
+    if (width == m_values.sidebarWidth)
+        return;
+    m_values.sidebarWidth = width;
+    Q_EMIT sidebarWidthChanged();
     Q_EMIT changed();
     m_saveTimer.start();
 }
