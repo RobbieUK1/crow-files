@@ -19,8 +19,12 @@ QtObject {
     // content must not show through the list.
     property bool solid: false
     readonly property real surfaceAlpha: solid ? 1 : Settings.backgroundOpacity
-    readonly property color window: Qt.alpha(themed ? Theme.windowColor : (dark ? "#101010" : "#fbfbfb"), surfaceAlpha)
-    readonly property color chrome: Qt.alpha(themed ? Theme.chromeColor : (dark ? "#161616" : "#f0f0f0"), surfaceAlpha)
+    // crow-files: OLED mode (Preferences → Appearance) keeps every theme colour
+    // but makes the two background surfaces true black. Dark themes only: a
+    // light theme's dark text would vanish on black.
+    readonly property bool oled: dark && Platform.crowAppearance !== null && Platform.crowAppearance.oled
+    readonly property color window: Qt.alpha(oled ? "#000000" : themed ? Theme.windowColor : (dark ? "#101010" : "#fbfbfb"), surfaceAlpha)
+    readonly property color chrome: Qt.alpha(oled ? "#000000" : themed ? Theme.chromeColor : (dark ? "#161616" : "#f0f0f0"), surfaceAlpha)
     readonly property color border: themed ? Theme.borderColor : (dark ? "#2a2a2a" : "#dcdcdc")
 
     readonly property color text: themed ? Theme.textColor : (dark ? "#eeeeee" : "#1c1c1c")

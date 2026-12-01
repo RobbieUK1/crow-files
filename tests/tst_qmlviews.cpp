@@ -15,6 +15,7 @@
 #include "TestFixture.h"
 
 #include <QFont> // crow-files
+#include <QQmlEngine> // crow-files
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -279,6 +280,29 @@ static void checkListIconSizing(QQuickWindow *window, QQuickItem *tab,
     const QPoint moved = resizer->mapToScene(QPointF(resizer->width() / 2, resizer->height() / 2)).toPoint();
     QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, moved);
     QTRY_COMPARE(bar->width(), 200);
+
+    // crow-files: OLED mode makes both background colours true black, live,
+    // and leaves the theme's other colours alone.
+    QQmlEngine *engine = qmlEngine(window);
+    QVERIFY(engine);
+    auto *colors = engine->singletonInstance<QObject *>("Omanta", "Colors");
+    auto *platformObject = engine->singletonInstance<QObject *>("Omanta.Runtime", "Platform");
+    QVERIFY(colors && platformObject);
+    auto *look = platformObject->property("crowAppearance").value<QObject *>();
+    QVERIFY(look);
+    const bool dark = colors->property("dark").toBool();
+    const QColor accent = colors->property("accent").value<QColor>();
+    const QColor windowBefore = colors->property("window").value<QColor>();
+    look->setProperty("oled", true);
+    if (dark) {
+        QTRY_COMPARE(colors->property("window").value<QColor>().rgb(), qRgb(0, 0, 0));
+        QCOMPARE(colors->property("chrome").value<QColor>().rgb(), qRgb(0, 0, 0));
+    } else {
+        QCOMPARE(colors->property("window").value<QColor>(), windowBefore); // light theme: no effect
+    }
+    QCOMPARE(colors->property("accent").value<QColor>(), accent);
+    look->setProperty("oled", false);
+    QTRY_COMPARE(colors->property("window").value<QColor>(), windowBefore);
     QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
     QTRY_COMPARE(tab->property("zoom").toInt(), 80);
 

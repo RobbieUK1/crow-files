@@ -4,7 +4,7 @@
 // "Sizing and zoom", "Configuration files").
 //
 // Phase 3 step 1: one zoom level for every window, 50%–300% in 10% steps,
-// and the sidebar's width.
+// the sidebar's width, and OLED mode (true-black backgrounds).
 // QML reaches it through Platform.crowAppearance; qml/Sizes.qml turns it
 // into the size tokens every view takes its sizes from.
 //
@@ -23,6 +23,7 @@ struct AppearanceValues
 {
     int zoomPercent = 100;
     int sidebarWidth = 200; // px at 100% zoom
+    bool oled = false;      // true-black backgrounds over the Omarchy theme
 
     bool operator==(const AppearanceValues &) const = default;
 
@@ -43,6 +44,8 @@ class Appearance : public QObject
     // The sidebar's width at 100% (dragging its edge sets it; zoom scales it).
     Q_PROPERTY(int sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY sidebarWidthChanged)
     Q_PROPERTY(int defaultSidebarWidth READ defaultSidebarWidth CONSTANT)
+    // OLED mode: the theme's colours, with true-black backgrounds.
+    Q_PROPERTY(bool oled READ oled WRITE setOled NOTIFY oledChanged)
 
 public:
     static constexpr int kMinZoom = 50;
@@ -65,6 +68,8 @@ public:
     int sidebarWidth() const { return m_values.sidebarWidth; }
     int defaultSidebarWidth() const { return kDefaultSidebar; }
     void setSidebarWidth(int width);
+    bool oled() const { return m_values.oled; }
+    void setOled(bool oled);
 
     void setZoomPercent(int percent);
     Q_INVOKABLE void zoomIn() { setZoomPercent(snapped(zoomPercent()) + kZoomStep); }
@@ -78,6 +83,7 @@ Q_SIGNALS:
     void changed(); // any setting
     void zoomChanged();
     void sidebarWidthChanged();
+    void oledChanged();
     void problemChanged();
 
 private:

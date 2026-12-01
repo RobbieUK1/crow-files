@@ -25,8 +25,9 @@ separately and never conflict with upstream merges.
 | `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta |
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
 | `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts, a `CrowOverlay` and the resizable sidebar, as in `Main.qml`; sizes converted to size tokens |
-| `qml/Colors.qml` | `radius` and `rowHeight` are size tokens |
-| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus a check that Ctrl +/−/0 scale text, icons and rows; starts each run at 100% |
+| `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |
+| `qml/PreferencesDialog.qml` | An "OLED Black Backgrounds" switch under Appearance (with its caption), kept in step with hand edits; sizes converted to size tokens |
+| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, and that OLED mode blackens the backgrounds live; starts each run at 100% |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml` and `qml/SidebarResizer.qml` added to the QML file list (Sizes as a singleton) |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
@@ -64,7 +65,7 @@ separately and never conflict with upstream merges.
 | `crow/app/FolderMemory.*` | What each Drive/NAS folder last contained, in `~/.cache/crow-files/listings/` |
 | `crow/app/NetworkTransfer.*` | Network-safe copies: retry on "couldn't get there" errors, removal of leftover temporary folders, the slow-transfer wording |
 | `crow/app/SidebarStatus.*` | The sidebar indicators: Drive/NAS reachability (checked every 30 s) and watched-folder thumbnail progress (crow-thumbd's status) |
-| `crow/app/Appearance.*` | `~/.config/crow-files/settings.toml`: the zoom level (50–300%) and the sidebar's width, reloaded live, last good settings kept on a mistake |
+| `crow/app/Appearance.*` | `~/.config/crow-files/settings.toml`: the zoom level (50–300%), the sidebar's width and OLED mode, reloaded live, last good settings kept on a mistake |
 | `qml/Sizes.qml` | The size tokens: `Sizes.text(n)`, `Sizes.px(n)`, `Sizes.body`, `Sizes.line`, `Sizes.fit(n, room)` |
 | `qml/SidebarResizer.qml` | The sidebar's draggable right edge (double-click: the usual width) |
 | `qml/CrowOverlay.qml` | Over each window: Ctrl + scroll zoom, the brief zoom percentage, the settings.toml notice |

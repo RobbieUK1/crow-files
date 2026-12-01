@@ -78,6 +78,7 @@ Dialog {
         captionSecond.currentIndex = captionIndex(captions[1]);
         captionThird.currentIndex = captionIndex(captions[2]);
         opacitySlider.value = Settings.backgroundOpacity;
+        oledSwitch.checked = Sizes.appearance ? Sizes.appearance.oled : false; // crow-files
         holdSlider.value = Settings.bookmarkHoldSeconds;
         // Reassigning rebuilds the rows, which read their state as they are made.
         customActions = UserActions.installedActions();
@@ -94,6 +95,12 @@ Dialog {
     Connections {
         target: DefaultFileManager
         function onStatusChanged() { root.syncFileManager(); }
+    }
+
+    // crow-files: a hand edit of settings.toml while Preferences is open.
+    Connections {
+        target: Sizes.appearance
+        function onOledChanged() { oledSwitch.checked = Sizes.appearance.oled; }
     }
 
     // Caption combos share one value/label order; "none" leads as default.
@@ -589,6 +596,21 @@ Dialog {
                         Text { textFormat: Text.PlainText; text: qsTr("More opaque"); color: Colors.textDim; font.pixelSize: Sizes.text(10) }
                     }
                 }
+            }
+
+            // crow-files: OLED mode (crow/app/Appearance, settings.toml `oled`).
+            PrefRow {
+                label: qsTr("OLED Black Backgrounds")
+                PrefSwitch {
+                    id: oledSwitch
+                    objectName: "oledSwitch"
+                    onToggled: if (Sizes.appearance) Sizes.appearance.oled = checked
+                }
+            }
+            SectionCaption {
+                text: Colors.dark
+                      ? qsTr("Keeps the Omarchy theme's colours but makes the backgrounds true black.")
+                      : qsTr("Only for dark themes: the current theme is light, so this has no effect until a dark theme is chosen.")
             }
 
             Item { width: Sizes.px(1); height: Sizes.px(8) }

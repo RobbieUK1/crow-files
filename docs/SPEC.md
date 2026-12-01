@@ -11,8 +11,8 @@ The fork exists to deliver five things no current option combines:
 1. **Reliable thumbnails on slow storage.** Google Drive mounted through rclone and NAS shares (SMB/NFS) get thumbnails automatically, cached in the background, without blocking browsing. *Not in omanta: this is the main new work.*
 2. **Fully editable context menus.** Every item, built-in or custom, can be added, removed, reordered, renamed, re-iconed, grouped and made conditional, from a built-in editor. *omanta has custom TOML actions that can be switched off; the rest is new.*
 3. **Fully editable sidebar.** Sections, entries, order, icons and visibility are all under my control. *omanta can reorder bookmarks; the rest is new.*
-4. **Real control over size.** Ctrl + / Ctrl − scales icons **and text** together in every window, plus separate fine-tuning per area. *omanta scales icons only (list and grid separately); text scaling and per-area tuning are new.*
-5. **Theme following.** Match the active Omarchy theme and change live. *Already done in omanta; keep it working and add fallback themes and overrides.*
+4. **Real control over size.** Ctrl + / Ctrl − scales icons **and text** together in every window, and the sidebar can be resized. *omanta scales icons only (list and grid separately); text scaling is new. (Per-area fine-tuning was dropped on 2026-12-01.)*
+5. **Theme following.** Match the active Omarchy theme and change live. *Already done in omanta; keep it working and add an OLED mode (true-black backgrounds). (Fallback themes and overrides were dropped on 2026-12-01.)*
 
 The target user is one power user on Omarchy (Hyprland, Wayland) with a UGREEN NAS and a Google Drive rclone mount full of product photos. The owner has no coding experience: all code is written by AI agents, and the owner tests each step on the real machine.
 
@@ -173,30 +173,19 @@ omanta already resizes icons with Ctrl +/−/0, keeps separate list and grid siz
 - **Steps:** 50% to 300% in 10% steps, shown briefly as an on-screen percentage. Ctrl + scroll also zooms.
 - **One zoom level for all windows**, applied live and remembered.
 - **Sharp at every size:** thumbnails switch cache size (128 → 256 → 512 → 1024 px) as zoom grows. Check what omanta does now and fill any gaps.
-- **Fine-tuning** (Preferences → Appearance), each a multiplier on zoom:
-
-| Area | Text size | Icon size |
-| --- | --- | --- |
-| File grid | yes | yes (already separate in omanta) |
-| File list | yes | yes |
-| Sidebar | yes | yes |
-| Path bar and toolbar | yes | yes |
-| Menus and dialogs | yes | n/a |
-
-- Row density (compact, normal, roomy) and an interface font that defaults to the Omarchy theme font.
-- **Implementation:** one zoom factor and the per-area multipliers are exposed to QML as size tokens, alongside `Colors.qml`. Every QML file the fork touches must take its sizes from these tokens. omanta's existing fixed sizes are converted file by file, and each converted file is noted in `FORK.md`.
+- *Dropped (2026-12-01, owner's decision):* per-area fine-tuning (text and icon sizes for the grid, list, sidebar, toolbar, menus and dialogs), row density and the interface font choice. The zoom and the separate grid/list icon size cover what's needed.
+- **Implementation:** the zoom factor is exposed to QML as size tokens, alongside `Colors.qml`. Every QML file the fork touches must take its sizes from these tokens. omanta's existing fixed sizes are converted file by file, and each converted file is noted in `FORK.md`.
 - *Built (phase 3 step 1, 2026-12-01):* one zoom level for every window (the file manager, its dialogs, Preferences and the file chooser), 50%–300% in steps of 10, kept in `~/.config/crow-files/settings.toml` (`[appearance] zoom = 100`; hand edits apply at once, a mistake keeps the last good value and shows a notice with the line number). Ctrl + / Ctrl − / Ctrl 0 and Ctrl + scroll change it, with the percentage shown briefly. Every fixed size in omanta's QML is now a size token (`qml/Sizes.qml`), and dialogs shrink to fit a small window. **Decision:** Ctrl +/− used to change only the icon size; they now zoom everything. The icon size for the grid and the list stays separate (View options −/+, "Smaller/Larger icons") and is multiplied by the zoom. Thumbnails stay sharp because the size asked of the cache grows with the zoom (omanta already picks 128/256/512/1024 from the size asked). Checks: `tests/crow/tst_appearance.cpp`, and `tst_qmlviews` (Ctrl +/−/0 scale text, icons and rows).
 - *Added at the owner's request (2026-12-01):* the sidebar's width is adjustable: drag its right edge (in the file manager and the file chooser); double-click the edge for the usual width. It's remembered as `sidebar_width` in settings.toml, at 100% zoom (120–600), so zooming still scales it, and never takes more than 60% of the window. Checks: `tst_appearance`, `tst_qmlviews` (drag, zoom, double-click).
-- *Phase 3 plan:* step 1 zoom everywhere (above); step 2 fine-tuning per area, row density and the interface font (Preferences → Appearance); step 3 Crow themes, the theme choice and per-token colour overrides; step 4 contrast safety.
+- *Phase 3 plan (revised 2026-12-01):* step 1 zoom everywhere (above), plus the resizable sidebar; step 2 OLED mode (see Theming). Nothing else.
 
 ## Theming
 
-omanta already follows the Omarchy theme live (from the current theme's `colors.toml`) and falls back to light/dark. This answers v1's open question about which files hold the palette. The fork adds:
+omanta already follows the Omarchy theme live (from the current theme's `colors.toml`) and falls back to light/dark. This answers v1's open question about which files hold the palette. The fork adds one thing:
 
-- **Built-in Crow themes** as fallbacks and choices: Crow OLED (true black, mint accent), Crow Dark and Crow Light.
-- **Preferences choices:** Follow Omarchy (default), Follow system, Crow OLED, Crow Dark, Crow Light.
-- **Per-token overrides** for the tokens in `Colors.qml` (window, chrome, border, text, quiet text, accent, selection, hover, error).
-- **Contrast safety:** if a theme's selection or accent colour fails readable contrast, use a safer shade automatically.
+- **OLED mode:** a switch (Preferences → Appearance, and `oled = true` in settings.toml) that keeps the Omarchy theme's colours (text, accent, selection, borders) but makes the backgrounds — the window, the toolbar, the sidebar and dialogs — true black. It applies live, and theme changes keep working underneath it. The background-opacity preference still applies.
+  - *Built (phase 3 step 2, 2026-12-01):* Preferences → Appearance → "OLED Black Backgrounds", or `oled = true` in settings.toml. Only dark themes are blackened (a light theme's dark text would vanish on black); the caption says so when a light theme is active. Note: the owner's current theme already has a `#000000` background, so the switch shows a difference only with themes whose background isn't black (checked with Tokyo Night and Catppuccin). Checks: `tst_appearance`, `tst_qmlviews`.
+- *Dropped (2026-12-01, owner's decision):* built-in Crow themes, a theme chooser, per-colour overrides and contrast safety.
 
 ## Context menus
 
@@ -228,7 +217,7 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
 - **Entries** can be pinned, renamed, re-iconed, reordered, hidden or moved between sections. Automatic entries (mounts, drives) can be hidden permanently.
 - **Custom entries:** a folder, a saved search, or a filtered view (for example "Drive photos changed this week").
 - **Indicators:** reachability and cache progress (see slow storage above).
-- **Sizing:** width, text size and icon size set separately, on top of zoom. (Width: built early, in phase 3 — drag the edge.)
+- **Sizing:** width, text size and icon size set separately, on top of zoom. (Width: built early, in phase 3 — drag the edge. Separate text and icon sizes are open again here, since phase 3's fine-tuning was dropped.)
 - GTK bookmarks keep syncing, so bookmarks still work in other apps.
 
 ## Configuration files
@@ -237,7 +226,7 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
 | --- | --- | --- |
 | `~/.config/omanta/settings` | omanta's existing settings, including icon sizes | omanta (unchanged format) |
 | `~/.config/omanta/actions/*.toml` | Custom actions | omanta (unchanged format) |
-| `~/.config/crow-files/settings.toml` | Zoom, per-area multipliers, theme choice and token overrides | Fork |
+| `~/.config/crow-files/settings.toml` | Zoom, sidebar width, OLED mode | Fork |
 | `~/.config/crow-files/menus.toml` | Menu layout, built-in item changes, extra conditions | Fork |
 | `~/.config/crow-files/sidebar.toml` | Sections, entries, order, icons, hidden items, custom entries | Fork |
 | `~/.config/crow-files/locations.toml` | Thumbnail policies, watched folders, poll intervals | Fork |
@@ -279,9 +268,9 @@ Each phase ends in something usable. Don't start a phase until the previous one'
    - Hand-off to the service, offline handling, the freeze check, network-safe copies, sidebar indicators.
    - Done when: browsing the Drive mount and NAS never freezes, and an unplugged NAS shows as offline with thumbnails still visible.
    - *Passed 2026-12-01:* the owner unplugged the real NAS with r61 installed; it showed as offline, its folders kept their thumbnails, and nothing froze.
-3. **Zoom and theming** (about 2–3 weeks)
-   - Text-and-icon zoom everywhere, per-area tuning, size tokens, Crow themes, token overrides, contrast safety.
-   - Done when: every window looks right from 50% to 300%, and theme switching still restyles live.
+3. **Zoom and OLED mode** (scope cut 2026-12-01)
+   - Text-and-icon zoom everywhere, size tokens, the resizable sidebar, and an OLED switch (true-black backgrounds over the Omarchy theme).
+   - Done when: every window looks right from 50% to 300%, OLED mode turns on and off live, and Omarchy theme switching still restyles live with OLED mode on or off.
 4. **Context menus** (about 3–4 weeks)
    - `menus.toml`, built-in item control, the new conditions, the extra menus, the editor.
    - Done when: every built-in item can be hidden, moved and restored, and a custom action runs correctly on a filtered selection.

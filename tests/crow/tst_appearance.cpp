@@ -59,10 +59,16 @@ private Q_SLOTS:
         QVERIFY(!AppearanceValues::parse("[appearance]\nsidebar_width = 20\n", &kept, &error));
         QVERIFY2(error.contains(QStringLiteral("sidebar_width")), qPrintable(error));
 
+        QVERIFY(AppearanceValues::parse("[appearance]\noled = true\n", &v, &error));
+        QVERIFY(v.oled);
+        QVERIFY(!AppearanceValues::parse("[appearance]\noled = \"yes\"\n", &kept, &error));
+        QVERIFY2(error.contains(QStringLiteral("oled")), qPrintable(error));
+
         // What the app writes reads back the same.
         AppearanceValues round;
         v.zoomPercent = 230;
         v.sidebarWidth = 333;
+        v.oled = true;
         QVERIFY(AppearanceValues::parse(v.render(), &round, &error));
         QCOMPARE(round, v);
     }
@@ -94,6 +100,14 @@ private Q_SLOTS:
         look.setSidebarWidth(1);
         QCOMPARE(look.sidebarWidth(), Appearance::kMinSidebar);
         QCOMPARE(widened.count(), 2);
+        QCOMPARE(zoomed.count(), 0);
+
+        // OLED mode: its own signal too.
+        QSignalSpy blackened(&look, &Appearance::oledChanged);
+        look.setOled(true);
+        look.setOled(true);
+        QVERIFY(look.oled());
+        QCOMPARE(blackened.count(), 1);
         QCOMPARE(zoomed.count(), 0);
     }
 

@@ -51,7 +51,7 @@ bool AppearanceValues::parse(const QByteArray &text, AppearanceValues *out, QStr
             const toml::table *appearance = node->as_table();
             if (!appearance)
                 fail(node, QStringLiteral("\"appearance\" should be a section: [appearance]"));
-            rejectUnknownKeys(*appearance, { "zoom", "sidebar_width" }, QStringLiteral(" in [appearance]"));
+            rejectUnknownKeys(*appearance, { "zoom", "sidebar_width", "oled" }, QStringLiteral(" in [appearance]"));
             if (const toml::node *zoom = appearance->get("zoom")) {
                 const auto v = zoom->value_exact<int64_t>();
                 if (!v || *v < Appearance::kMinZoom || *v > Appearance::kMaxZoom)
@@ -67,6 +67,12 @@ bool AppearanceValues::parse(const QByteArray &text, AppearanceValues *out, QStr
                                     .arg(Appearance::kMinSidebar)
                                     .arg(Appearance::kMaxSidebar));
                 values.sidebarWidth = int(*v);
+            }
+            if (const toml::node *oled = appearance->get("oled")) {
+                const auto v = oled->value_exact<bool>();
+                if (!v)
+                    fail(oled, QStringLiteral("oled should be true or false"));
+                values.oled = *v;
             }
         }
     } catch (const toml::parse_error &e) {
@@ -93,12 +99,17 @@ QByteArray AppearanceValues::render() const
                "# Ctrl + and Ctrl - (or Ctrl + scroll) change it in steps of 10.\n"
                "zoom = %1\n"
                "\n"
-               "# Width of the sidebar at 100%% zoom (drag its right edge to change it;\n"
+               "# Width of the sidebar at 100% zoom (drag its right edge to change it;\n"
                "# double-click the edge for the usual %3). 120 to 600.\n"
-               "sidebar_width = %2\n")
+               "sidebar_width = %2\n"
+               "\n"
+               "# OLED mode: keep the Omarchy theme's colours but make the backgrounds\n"
+               "# true black. true or false.\n"
+               "oled = %4\n")
         .arg(zoomPercent)
         .arg(sidebarWidth)
         .arg(Appearance::kDefaultSidebar)
+        .arg(oled ? QStringLiteral("true") : QStringLiteral("false"))
         .toUtf8();
 }
 
@@ -171,6 +182,8 @@ void Appearance::load()
             Q_EMIT zoomChanged();
         if (values.sidebarWidth != before.sidebarWidth)
             Q_EMIT sidebarWidthChanged();
+        if (values.oled != before.oled)
+            Q_EMIT oledChanged();
         Q_EMIT changed();
     }
 }
@@ -201,6 +214,16 @@ void Appearance::setSidebarWidth(int width)
         return;
     m_values.sidebarWidth = width;
     Q_EMIT sidebarWidthChanged();
+    Q_EMIT changed();
+    m_saveTimer.start();
+}
+
+void Appearance::setOled(bool oled)
+{
+    if (oled == m_values.oled)
+        return;
+    m_values.oled = oled;
+    Q_EMIT oledChanged();
     Q_EMIT changed();
     m_saveTimer.start();
 }
