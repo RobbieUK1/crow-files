@@ -95,6 +95,14 @@ struct SidebarConfig
 
     static bool parse(const QByteArray &text, SidebarConfig *out, QString *error);
     static QByteArray templateText();
+
+    // The editor (phase 5 step 3): the file as plain maps, and back.
+    //   { headers, sections: [{id, name, hidden}], entries: [{match | path |
+    //     search, name, icon, section, hidden, pinned, text, type, changed,
+    //     subfolders}] }
+    QVariantMap toMap() const;
+    static SidebarConfig fromMap(const QVariantMap &map);
+    QByteArray render() const; // the whole file, a short explanation on top
 };
 
 // One row of omanta's sidebar, as far as matching goes.
@@ -107,6 +115,29 @@ struct SidebarPlace
 
 // Does `entry.match` pick out this place?
 bool sidebarMatches(const QString &match, const SidebarPlace &place);
+
+// What a sidebar.toml entry would use to match this place: its built-in id,
+// its folder ("~/x"), or (a device with no folder yet) its name.
+QString sidebarMatchKey(const SidebarPlace &place);
+
+// The sidebar laid out from a config, as rows. With `all`, also what the
+// editor needs: hidden entries and sections (flagged), and entries that
+// match nothing right now (`missing`, e.g. a drive that isn't plugged in).
+struct SidebarRow
+{
+    QString key;
+    int sourceRow = -1;
+    int entry = -1;
+    QString group;
+    bool hidden = false;
+    bool missing = false;
+};
+struct SidebarSourcePlace
+{
+    SidebarPlace place;
+    bool placeholder = false;
+};
+QList<SidebarRow> arrangeSidebar(const SidebarConfig &config, const QList<SidebarSourcePlace> &places, bool all);
 
 // The file and folded sections, shared by every window.
 class SidebarLayout : public QObject
@@ -130,6 +161,20 @@ public:
 
     // A SidebarModel over `source` (omanta's PlacesModel), owned by it.
     Q_INVOKABLE QObject *model(QObject *source);
+
+    // ---- The editor.
+    // The file as it is now (SidebarConfig::toMap).
+    Q_INVOKABLE QVariantMap draft() const;
+    // The sidebar a draft makes over `model` (a SidebarModel's places), for
+    // the editor: [{ kind: "section", id, title, name, builtin, hidden,
+    // header }, { kind: "entry", entry (index in draft.entries, or -1),
+    // match, type: "place" | "folder" | "search", name, defaultName,
+    // icon, iconSource, location, section, hidden, pinned, missing, search }].
+    // Every section is listed, hidden and empty ones too.
+    Q_INVOKABLE QVariantList arrange(const QVariantMap &draft, QObject *model) const;
+    // Writes the draft to sidebar.toml (the old file kept as sidebar.toml.bak).
+    // "" or what went wrong.
+    Q_INVOKABLE QString save(const QVariantMap &draft);
 
 Q_SIGNALS:
     void problemChanged();
@@ -182,14 +227,11 @@ Q_SIGNALS:
     void revisionChanged();
 
 private:
-    struct Row
-    {
-        QString key;
-        int sourceRow = -1;
-        int entry = -1; // index into config().entries that changes or adds it
-        QString group;
-    };
+    using Row = SidebarRow; // entry: index into config().entries that changes or adds it
     QList<Row> build() const;
+public:
+    QList<SidebarSourcePlace> places() const;
+private:
     void relayout();
     QString role(int sourceRow, const char *name) const;
 

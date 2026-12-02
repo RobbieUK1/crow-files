@@ -110,6 +110,7 @@ private Q_SLOTS:
     void crowMenusArrangeTheSidebarAndTabMenus(); // crow-files
     void crowMenuEditorHidesMovesAndRestores(); // crow-files
     void crowSidebarFollowsSidebarToml(); // crow-files
+    void crowSidebarEditorDoneWhen(); // crow-files
     void thumbnailsFollowInPlaceEdits();
     void dragPreviewSurvivesItsOwner();
     void dragCardKeepsEveryCharacter();
@@ -1921,9 +1922,221 @@ void TestQmlViews::crowSidebarFollowsSidebarToml()
         QFile f(sidebarFile);
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
     }
+    QTRY_VERIFY(!row(QStringLiteral("Recent pics")));
     QTRY_VERIFY(row(QStringLiteral("Trash")));
-    QTRY_VERIFY(!row(QStringLiteral("Album Pics")));
+    QVERIFY(!row(QStringLiteral("Album Pics")));
     QVERIFY(row(QStringLiteral("Recent")));
+}
+
+static QVariantList crowList(const QVariant &v);
+
+// crow-files: phase 5's "Done when", through the sidebar editor: sections
+// and entries renamed, moved, hidden and restored, and a filtered view
+// (a saved search) added that works; each change saved and seen in the real
+// sidebar, then everything reset.
+void TestQmlViews::crowSidebarEditorDoneWhen()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
+    const QString sidebarFile = qEnvironmentVariable("CROW_SIDEBAR_FILE");
+    QVERIFY(!sidebarFile.isEmpty());
+    auto cleanup = qScopeGuard([&] {
+        QFile::remove(sidebarFile);
+        QFile::remove(sidebarFile + QStringLiteral(".bak"));
+        QFile::remove(sidebarFile + QStringLiteral(".folded"));
+    });
+    QFile::remove(sidebarFile);
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+    const QString photos = QFileInfo(tree.writeFile("photos/new.jpg")).absolutePath();
+    tree.writeFile("photos/notes.txt");
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    auto *layout = platform.property("crowSidebar").value<QObject *>();
+    QTRY_VERIFY(layout->property("problem").toString().isEmpty());
+    // An earlier test's file may still be loaded: wait for the reload.
+    const auto loadedEntries = [&] {
+        QVariantMap d;
+        QMetaObject::invokeMethod(layout, "draft", Q_RETURN_ARG(QVariantMap, d));
+        return d.value(QStringLiteral("entries")).toList().size() + d.value(QStringLiteral("sections")).toList().size();
+    };
+    QTRY_COMPARE(loadedEntries(), 0);
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    QObject *editor = nullptr, *entryEditor = nullptr, *sectionEditor = nullptr;
+    for (QObject *child : window->findChildren<QObject *>()) {
+        if (child->objectName() == QLatin1String("sidebarEditor"))
+            editor = child;
+        else if (child->objectName() == QLatin1String("sidebarEntryEditor"))
+            entryEditor = child;
+        else if (child->objectName() == QLatin1String("sidebarSectionEditor"))
+            sectionEditor = child;
+    }
+    QVERIFY(editor && entryEditor && sectionEditor);
+    const auto field = [&](const char *name) {
+        for (QObject *child : window->findChildren<QObject *>())
+            if (child->objectName() == QLatin1String(name))
+                return child;
+        return static_cast<QObject *>(nullptr);
+    };
+    QQuickItem *sidebar = nullptr;
+    const std::function<QQuickItem *(QQuickItem *)> findSidebar = [&](QQuickItem *item) -> QQuickItem * {
+        if (item->property("placesCount").isValid())
+            return item;
+        for (QQuickItem *child : item->childItems())
+            if (auto *found = findSidebar(child))
+                return found;
+        return nullptr;
+    };
+    sidebar = findSidebar(window->contentItem());
+    QVERIFY(sidebar);
+    // The real sidebar's rows, top to bottom, as "name".
+    const auto shown = [&] {
+        QList<QQuickItem *> items;
+        const std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+            if (item->property("sourceRow").isValid() && item->property("name").isValid() && item->isVisible()
+                && item->height() > 0)
+                items << item;
+            for (QQuickItem *child : item->childItems())
+                walk(child);
+        };
+        walk(sidebar);
+        std::sort(items.begin(), items.end(), [](QQuickItem *a, QQuickItem *b) {
+            return a->mapToScene({}).y() < b->mapToScene({}).y();
+        });
+        QStringList names;
+        for (QQuickItem *i : items)
+            names << i->property("name").toString();
+        return names;
+    };
+    const auto rows = [&] { return crowList(editor->property("rows")); };
+    const auto rowNamed = [&](const QString &name, const QString &kind = QStringLiteral("entry")) {
+        for (const QVariant &v : rows()) {
+            const QVariantMap m = v.toMap();
+            if (m.value("kind") == kind && (kind == "section" ? m.value("title") : m.value("name")) == name)
+                return QVariant(m);
+        }
+        return QVariant();
+    };
+    const auto call = [&](QObject *on, const char *method, const QVariant &x = QVariant()) {
+        QVariant ret;
+        if (x.isValid())
+            QVERIFY(QMetaObject::invokeMethod(on, method, Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, x)));
+        else
+            QVERIFY(QMetaObject::invokeMethod(on, method, Q_RETURN_ARG(QVariant, ret)));
+    };
+    const auto move = [&](const QString &name, int delta, bool section = false) {
+        QVariant ret;
+        QVERIFY(QMetaObject::invokeMethod(editor, section ? "moveSection" : "moveEntry", Q_RETURN_ARG(QVariant, ret),
+                                          Q_ARG(QVariant, rowNamed(name, section ? "section" : "entry")),
+                                          Q_ARG(QVariant, delta)));
+    };
+    const auto save = [&] {
+        call(editor, "save");
+        QVERIFY2(editor->property("message").toString().isEmpty(), qPrintable(editor->property("message").toString()));
+        QTRY_VERIFY(!editor->property("visible").toBool());
+    };
+    const auto open = [&] {
+        QVERIFY(QMetaObject::invokeMethod(window, "openSidebarEditor"));
+        QTRY_VERIFY(editor->property("opened").toBool());
+    };
+
+    QTRY_VERIFY(shown().size() >= 5);
+    const QStringList original = shown();
+    QCOMPARE(original.mid(0, 5), (QStringList { "Home", "Recent", "Starred", "Network", "Trash" }));
+
+    // Entries: Trash renamed (through its form) and moved to the top,
+    // Recent hidden.
+    open();
+    call(entryEditor, "edit", rowNamed("Trash"));
+    QTRY_VERIFY(entryEditor->property("opened").toBool());
+    field("entryName")->setProperty("text", QStringLiteral("Bin"));
+    call(entryEditor, "accept2");
+    QTRY_VERIFY(!entryEditor->property("opened").toBool());
+    for (int i = 0; i < 4; ++i)
+        move("Bin", -1);
+    call(editor, "toggleHidden", rowNamed("Recent"));
+    QVERIFY(rowNamed("Recent").toMap().value("hidden").toBool());
+    // Sections: a new one, named; Places renamed (a heading) and moved
+    // below Bookmarks; Devices hidden.
+    call(sectionEditor, "create");
+    field("sectionName")->setProperty("text", QStringLiteral("Cloud"));
+    call(sectionEditor, "accept2");
+    QVERIFY(rowNamed("Cloud", "section").isValid());
+    call(sectionEditor, "edit", rowNamed("Places", "section"));
+    field("sectionName")->setProperty("text", QStringLiteral("Main"));
+    call(sectionEditor, "accept2");
+    move("Main", 1, true); // below Bookmarks
+    call(editor, "toggleHidden", rowNamed("Devices", "section"));
+    // A filtered view, through its form: pictures changed this week, in Cloud.
+    call(entryEditor, "create", QStringLiteral("search"));
+    field("entryName")->setProperty("text", QStringLiteral("New pictures"));
+    field("entryFolder")->setProperty("text", photos);
+    field("entryType")->setProperty("currentIndex", 1);    // Pictures
+    field("entryChanged")->setProperty("currentIndex", 3); // This week
+    field("entrySection")->setProperty("currentIndex", 0); // Cloud, first
+    call(entryEditor, "accept2");
+    QTRY_VERIFY(!entryEditor->property("opened").toBool());
+    QCOMPARE(rowNamed("New pictures").toMap().value("section").toString(), QStringLiteral("cloud"));
+    save();
+
+    // The real sidebar.
+    QTRY_COMPARE(shown(), (QStringList { "New pictures", "Bin", "Home", "Starred", "Network" }));
+    QQuickItem *cloudHeader = findItem(sidebar, "section", QStringLiteral("cloud"));
+    QVERIFY(cloudHeader && cloudHeader->height() > 0);
+    QQuickItem *mainHeader = findItem(sidebar, "section", QStringLiteral("places"));
+    QVERIFY(mainHeader);
+    // The filtered view works.
+    window->requestActivate();
+    QTRY_VERIFY(window->isActive());
+    QQuickItem *pics = findItem(sidebar, "name", QStringLiteral("New pictures"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      pics->mapToScene(QPointF(pics->width() / 2, pics->height() / 2)).toPoint());
+    QTRY_COMPARE(window->property("currentPath").toString(), photos);
+    auto *tabItem = qobject_cast<QQuickItem *>(window->property("currentTab").value<QObject *>());
+    QTRY_VERIFY(findFileRow(tabItem, tree.filePath("photos/new.jpg")));
+    QTRY_VERIFY(!tabItem->property("searching").toBool());
+    QVERIFY(!findFileRow(tabItem, tree.filePath("photos/notes.txt")));
+    QVERIFY(QMetaObject::invokeMethod(window, "closeSearch"));
+
+    // Restored, one by one: Bin reset, Recent shown, Main reset, Devices shown,
+    // the search and Cloud removed.
+    open();
+    call(editor, "resetEntry", rowNamed("Bin"));
+    QVERIFY(rowNamed("Trash").isValid());
+    call(editor, "toggleHidden", rowNamed("Recent"));
+    call(editor, "resetSection", rowNamed("Main", "section"));
+    call(editor, "toggleHidden", rowNamed("Devices", "section"));
+    call(editor, "resetEntry", rowNamed("New pictures"));
+    call(editor, "removeSection", rowNamed("Cloud", "section"));
+    save();
+    QTRY_VERIFY(!findItem(sidebar, "section", QStringLiteral("cloud")));
+    QTRY_VERIFY(shown().contains("Recent"));
+    QVERIFY(shown().contains("Trash"));
+    // Places was only moved below Bookmarks; Reset Everything puts that back too.
+    open();
+    call(editor, "resetAll");
+    save();
+    QTRY_COMPARE(shown(), original);
 }
 
 // crow-files: phase 4's "Done when", through the editor: a built-in item

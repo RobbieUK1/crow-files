@@ -362,6 +362,160 @@ bool sidebarMatches(const QString &match, const SidebarPlace &place)
     return place.name.compare(match, Qt::CaseInsensitive) == 0;
 }
 
+QString sidebarMatchKey(const SidebarPlace &place)
+{
+    if (place.section == QLatin1String("Places"))
+        for (const QString &id : SidebarConfig::builtinIds())
+            if (place.location == builtinLocation(id))
+                return id;
+    if (place.location.isEmpty())
+        return place.name;
+    const QString home = QDir::homePath();
+    if (place.location == home)
+        return QStringLiteral("~");
+    if (place.location.startsWith(home + QLatin1Char('/')))
+        return QStringLiteral("~") + place.location.mid(home.size());
+    return place.location;
+}
+
+// ---- the editor's side of the file -------------------------------------------
+
+QVariantMap SidebarConfig::toMap() const
+{
+    QVariantList secs;
+    for (const SidebarSection &s : sections)
+        secs << QVariantMap { { QStringLiteral("id"), s.id }, { QStringLiteral("name"), s.name },
+                              { QStringLiteral("hidden"), s.hidden } };
+    QVariantList list;
+    for (const SidebarEntry &e : entries) {
+        QVariantMap m { { QStringLiteral("name"), e.name }, { QStringLiteral("icon"), e.icon },
+                        { QStringLiteral("section"), e.section }, { QStringLiteral("hidden"), e.hidden },
+                        { QStringLiteral("pinned"), e.pinned } };
+        if (!e.match.isEmpty())
+            m.insert(QStringLiteral("match"), e.match);
+        if (!e.path.isEmpty())
+            m.insert(QStringLiteral("path"), e.path);
+        if (!e.search.isEmpty()) {
+            m.insert(QStringLiteral("search"), e.search);
+            m.insert(QStringLiteral("text"), e.text);
+            m.insert(QStringLiteral("type"), e.type);
+            m.insert(QStringLiteral("changed"), e.changed);
+            m.insert(QStringLiteral("subfolders"), e.subfolders);
+        }
+        list << m;
+    }
+    return { { QStringLiteral("headers"), headers }, { QStringLiteral("sections"), secs },
+             { QStringLiteral("entries"), list } };
+}
+
+SidebarConfig SidebarConfig::fromMap(const QVariantMap &map)
+{
+    SidebarConfig c;
+    c.headers = map.value(QStringLiteral("headers")).toBool();
+    for (const QVariant &v : map.value(QStringLiteral("sections")).toList()) {
+        const QVariantMap m = v.toMap();
+        SidebarSection s;
+        s.id = m.value(QStringLiteral("id")).toString().trimmed();
+        s.name = m.value(QStringLiteral("name")).toString().trimmed();
+        s.hidden = m.value(QStringLiteral("hidden")).toBool();
+        if (!s.id.isEmpty() && !c.section(s.id))
+            c.sections << s;
+    }
+    for (const QVariant &v : map.value(QStringLiteral("entries")).toList()) {
+        const QVariantMap m = v.toMap();
+        SidebarEntry e;
+        e.match = m.value(QStringLiteral("match")).toString().trimmed();
+        e.path = m.value(QStringLiteral("path")).toString().trimmed();
+        e.search = m.value(QStringLiteral("search")).toString().trimmed();
+        e.name = m.value(QStringLiteral("name")).toString().trimmed();
+        e.icon = m.value(QStringLiteral("icon")).toString().trimmed();
+        e.section = m.value(QStringLiteral("section")).toString().trimmed();
+        e.hidden = m.value(QStringLiteral("hidden")).toBool();
+        e.pinned = m.value(QStringLiteral("pinned")).toBool();
+        e.text = m.value(QStringLiteral("text")).toString().trimmed();
+        const QString type = m.value(QStringLiteral("type")).toString().trimmed();
+        if (!type.isEmpty())
+            e.type = type;
+        const QString changed = m.value(QStringLiteral("changed")).toString().trimmed();
+        if (!changed.isEmpty())
+            e.changed = changed;
+        e.subfolders = m.contains(QStringLiteral("subfolders")) ? m.value(QStringLiteral("subfolders")).toBool() : true;
+        c.entries << e;
+    }
+    return c;
+}
+
+namespace {
+
+QByteArray quoted(const QString &text)
+{
+    QString out;
+    for (const QChar c : text) {
+        if (c == QLatin1Char('"') || c == QLatin1Char('\\'))
+            out += QLatin1Char('\\') + c;
+        else if (c == QLatin1Char('\n'))
+            out += QStringLiteral("\\n");
+        else if (c == QLatin1Char('\t'))
+            out += QStringLiteral("\\t");
+        else if (c.unicode() < 0x20 || c.unicode() == 0x7f)
+            out += QStringLiteral("\\u%1").arg(uint(c.unicode()), 4, 16, QLatin1Char('0'));
+        else
+            out += c;
+    }
+    return '"' + out.toUtf8() + '"';
+}
+
+} // namespace
+
+QByteArray SidebarConfig::render() const
+{
+    QByteArray out = QByteArrayLiteral(
+        "# Crow Files sidebar, written by the sidebar editor (main menu > Edit\n"
+        "# Sidebar...). You can still edit it by hand; the editor rewrites the\n"
+        "# whole file when it saves, and keeps the previous one as sidebar.toml.bak.\n"
+        "# Delete this file to get the normal sidebar back, with an example file\n"
+        "# that explains every setting.\n");
+    if (headers)
+        out += "\nheaders = true\n";
+    for (const SidebarSection &s : sections) {
+        out += "\n[[section]]\nid = " + quoted(s.id) + '\n';
+        if (!s.name.isEmpty())
+            out += "name = " + quoted(s.name) + '\n';
+        if (s.hidden)
+            out += "hidden = true\n";
+    }
+    for (const SidebarEntry &e : entries) {
+        out += "\n[[entry]]\n";
+        if (!e.match.isEmpty())
+            out += "match = " + quoted(e.match) + '\n';
+        if (!e.path.isEmpty())
+            out += "path = " + quoted(e.path) + '\n';
+        if (!e.search.isEmpty())
+            out += "search = " + quoted(e.search) + '\n';
+        if (!e.name.isEmpty())
+            out += "name = " + quoted(e.name) + '\n';
+        if (!e.search.isEmpty()) {
+            if (!e.text.isEmpty())
+                out += "text = " + quoted(e.text) + '\n';
+            if (e.type != QLatin1String("any"))
+                out += "type = " + quoted(e.type) + '\n';
+            if (e.changed != QLatin1String("any"))
+                out += "changed = " + quoted(e.changed) + '\n';
+            if (!e.subfolders)
+                out += "subfolders = false\n";
+        }
+        if (!e.icon.isEmpty())
+            out += "icon = " + quoted(e.icon) + '\n';
+        if (!e.section.isEmpty())
+            out += "section = " + quoted(e.section) + '\n';
+        if (e.hidden)
+            out += "hidden = true\n";
+        if (e.pinned)
+            out += "pinned = true\n";
+    }
+    return out;
+}
+
 // ---- the shared layer ---------------------------------------------------------
 
 SidebarLayout &SidebarLayout::instance()
@@ -475,6 +629,120 @@ QObject *SidebarLayout::model(QObject *source)
     return new SidebarModel(model, this);
 }
 
+QVariantMap SidebarLayout::draft() const
+{
+    return m_config.toMap();
+}
+
+QVariantList SidebarLayout::arrange(const QVariantMap &draft, QObject *modelObject) const
+{
+    const SidebarConfig config = SidebarConfig::fromMap(draft);
+    auto *model = qobject_cast<SidebarModel *>(modelObject);
+    const QList<SidebarSourcePlace> places = model ? model->places() : QList<SidebarSourcePlace>();
+    const QList<SidebarRow> rows = arrangeSidebar(config, places, true);
+
+    QVariantList out;
+    for (const QString &group : config.sectionOrder()) {
+        const SidebarSection *s = config.section(group);
+        const QString builtinTitle = SidebarConfig::builtinSectionTitle(group);
+        QString title = s && !s->name.isEmpty() ? s->name : builtinTitle;
+        if (title.isEmpty())
+            title = group.at(0).toUpper() + group.mid(1);
+        out << QVariantMap { { QStringLiteral("kind"), QStringLiteral("section") },
+                             { QStringLiteral("id"), group },
+                             { QStringLiteral("title"), title },
+                             { QStringLiteral("name"), s ? s->name : QString() },
+                             { QStringLiteral("builtin"), !builtinTitle.isEmpty() },
+                             { QStringLiteral("hidden"), s && s->hidden },
+                             { QStringLiteral("header"), config.headers || (s && !s->name.isEmpty()) } };
+        for (const SidebarRow &row : rows) {
+            if (row.group != group)
+                continue;
+            const SidebarEntry *e = row.entry >= 0 ? &config.entries.at(row.entry) : nullptr;
+            QVariantMap m { { QStringLiteral("kind"), QStringLiteral("entry") },
+                            { QStringLiteral("entry"), row.entry },
+                            { QStringLiteral("section"), group },
+                            { QStringLiteral("hidden"), row.hidden },
+                            { QStringLiteral("pinned"), e && e->pinned },
+                            { QStringLiteral("missing"), row.missing },
+                            { QStringLiteral("icon"), e ? e->icon : QString() } };
+            QString defaultName, location, iconSource, type, defaultSection;
+            if (row.sourceRow >= 0) {
+                const SidebarPlace &place = places.at(row.sourceRow).place;
+                type = QStringLiteral("place");
+                defaultName = place.name;
+                location = place.location;
+                defaultSection = place.section.toLower();
+                m.insert(QStringLiteral("match"), sidebarMatchKey(place));
+                if (model) {
+                    // The place's own icon, from omanta's model.
+                    const QHash<int, QByteArray> names = model->roleNames();
+                    for (int i = 0; i < model->rowCount(); ++i) {
+                        const QModelIndex idx = model->index(i, 0);
+                        if (idx.data(SidebarModel::SourceRowRole).toInt() == row.sourceRow) {
+                            iconSource = idx.data(names.key("iconSource")).toString();
+                            break;
+                        }
+                    }
+                }
+            } else if (e && !e->search.isEmpty()) {
+                type = QStringLiteral("search");
+                location = normalLocation(e->search);
+                iconSource = iconUrl(QStringLiteral("system-search-symbolic,system-search"));
+                m.insert(QStringLiteral("search"), QVariantMap { { QStringLiteral("folder"), e->search },
+                                                                 { QStringLiteral("text"), e->text },
+                                                                 { QStringLiteral("type"), e->type },
+                                                                 { QStringLiteral("changed"), e->changed },
+                                                                 { QStringLiteral("subfolders"), e->subfolders } });
+            } else if (e && !e->path.isEmpty()) {
+                type = QStringLiteral("folder");
+                location = normalLocation(e->path);
+                defaultName = QFileInfo(location).fileName();
+                iconSource = iconUrl(QStringLiteral("folder-symbolic,folder"));
+            } else if (e) {
+                type = QStringLiteral("place");
+                defaultName = e->match;
+                m.insert(QStringLiteral("match"), e->match);
+                iconSource = iconUrl(QStringLiteral("folder-symbolic,folder"));
+            }
+            if (e && !e->icon.isEmpty())
+                iconSource = iconUrl(e->icon);
+            m.insert(QStringLiteral("type"), type);
+            m.insert(QStringLiteral("defaultName"), defaultName);
+            m.insert(QStringLiteral("name"), e && !e->name.isEmpty() ? e->name : defaultName);
+            m.insert(QStringLiteral("location"), location);
+            m.insert(QStringLiteral("iconSource"), iconSource);
+            m.insert(QStringLiteral("defaultSection"), defaultSection);
+            out << m;
+        }
+    }
+    return out;
+}
+
+QString SidebarLayout::save(const QVariantMap &draft)
+{
+    const SidebarConfig config = SidebarConfig::fromMap(draft);
+    const QByteArray text = config.render();
+    SidebarConfig check;
+    QString error;
+    if (!SidebarConfig::parse(text, &check, &error))
+        return QStringLiteral("Couldn't save: %1").arg(error);
+
+    // A few kB to the local config folder.
+    QDir().mkpath(QFileInfo(m_path).absolutePath());
+    if (QFile::exists(m_path)) {
+        const QString backup = m_path + QStringLiteral(".bak");
+        QFile::remove(backup);
+        QFile::copy(m_path, backup);
+    }
+    QSaveFile file(m_path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit())
+        return QStringLiteral("Couldn't write %1: %2").arg(m_path, file.errorString());
+    load(); // at once, not after the file watcher's pause
+    watch();
+    return {};
+}
+
 // ---- the model ------------------------------------------------------------------
 
 SidebarModel::SidebarModel(QAbstractItemModel *source, SidebarLayout *layout)
@@ -507,42 +775,63 @@ QString SidebarModel::role(int sourceRow, const char *name) const
     return m_source->index(sourceRow, 0).data(r).toString();
 }
 
+QList<SidebarSourcePlace> SidebarModel::places() const
+{
+    QList<SidebarSourcePlace> out;
+    const int count = m_source ? m_source->rowCount() : 0;
+    const int placeholderRole = m_sourceRoles.value("placeholder", -1);
+    for (int r = 0; r < count; ++r) {
+        SidebarSourcePlace p;
+        p.place = { role(r, "name"), role(r, "location"), role(r, "section") };
+        p.placeholder = placeholderRole >= 0 && m_source->index(r, 0).data(placeholderRole).toBool();
+        out << p;
+    }
+    return out;
+}
+
 QList<SidebarModel::Row> SidebarModel::build() const
 {
-    const SidebarConfig &config = m_layout->config();
-    const QStringList order = config.sectionOrder();
-    QHash<QString, QList<Row>> groups;
-    QHash<QString, int> keys;
+    return arrangeSidebar(m_layout->config(), places(), false);
+}
 
-    const auto addRow = [&](Row row) {
+QList<SidebarRow> arrangeSidebar(const SidebarConfig &config, const QList<SidebarSourcePlace> &places, bool all)
+{
+    const QStringList order = config.sectionOrder();
+    QHash<QString, QList<SidebarRow>> groups;
+    QHash<QString, int> keys;
+    QSet<int> used;
+
+    const auto addRow = [&](SidebarRow row) {
         const int n = keys[row.key]++;
         if (n > 0)
             row.key += QStringLiteral("#%1").arg(n);
         groups[row.group] << row;
     };
 
-    const int count = m_source ? m_source->rowCount() : 0;
-    const int placeholderRole = m_sourceRoles.value("placeholder", -1);
-    for (int r = 0; r < count; ++r) {
-        SidebarPlace place { role(r, "name"), role(r, "location"), role(r, "section") };
-        const bool placeholder = placeholderRole >= 0 && m_source->index(r, 0).data(placeholderRole).toBool();
-        Row row;
+    for (int r = 0; r < places.size(); ++r) {
+        const SidebarPlace &place = places.at(r).place;
+        SidebarRow row;
         row.sourceRow = r;
         row.key = place.section + QLatin1Char('|') + place.location + QLatin1Char('|') + place.name;
         row.group = place.section.toLower();
-        if (!placeholder) {
+        if (places.at(r).placeholder) {
+            if (all)
+                continue; // the drag-time "New Bookmark" row: nothing to edit
+        } else {
             for (int i = 0; i < config.entries.size(); ++i) {
                 const SidebarEntry &e = config.entries.at(i);
                 if (!e.match.isEmpty() && sidebarMatches(e.match, place)) {
                     row.entry = i;
+                    used.insert(i);
                     break;
                 }
             }
         }
         if (row.entry >= 0) {
             const SidebarEntry &e = config.entries.at(row.entry);
-            if (e.hidden)
+            if (e.hidden && !all)
                 continue;
+            row.hidden = e.hidden;
             if (!e.section.isEmpty())
                 row.group = e.section;
         }
@@ -550,26 +839,31 @@ QList<SidebarModel::Row> SidebarModel::build() const
     }
     for (int i = 0; i < config.entries.size(); ++i) {
         const SidebarEntry &e = config.entries.at(i);
-        if ((e.path.isEmpty() && e.search.isEmpty()) || e.hidden)
+        const bool own = !e.path.isEmpty() || !e.search.isEmpty();
+        const bool missing = all && !own && !used.contains(i);
+        if ((!own && !missing) || (e.hidden && !all))
             continue;
-        Row row;
+        SidebarRow row;
         row.entry = i;
-        row.key = e.search.isEmpty() ? QStringLiteral("custom|") + normalLocation(e.path)
+        row.hidden = e.hidden;
+        row.missing = missing;
+        row.key = missing ? QStringLiteral("missing|") + e.match
+                : e.search.isEmpty() ? QStringLiteral("custom|") + normalLocation(e.path)
                                      : QStringLiteral("search|") + normalLocation(e.search) + QLatin1Char('|') + e.name;
         row.group = e.section.isEmpty() ? QStringLiteral("places") : e.section;
         addRow(row);
     }
 
-    QList<Row> rows;
+    QList<SidebarRow> rows;
     for (const QString &group : order) {
         const SidebarSection *s = config.section(group);
-        if (s && s->hidden)
+        if (s && s->hidden && !all)
             continue;
-        QList<Row> list = groups.value(group);
+        QList<SidebarRow> list = groups.value(group);
         // Pinned first, in the file's order; the rest keep omanta's order,
         // the owner's own folders after them.
-        const auto pinned = [&](const Row &r) { return r.entry >= 0 && config.entries.at(r.entry).pinned; };
-        std::stable_sort(list.begin(), list.end(), [&](const Row &a, const Row &b) {
+        const auto pinned = [&](const SidebarRow &r) { return r.entry >= 0 && config.entries.at(r.entry).pinned; };
+        std::stable_sort(list.begin(), list.end(), [&](const SidebarRow &a, const SidebarRow &b) {
             const bool pa = pinned(a), pb = pinned(b);
             if (pa != pb)
                 return pa;

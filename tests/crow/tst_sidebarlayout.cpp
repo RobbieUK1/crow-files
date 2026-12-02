@@ -308,6 +308,104 @@ private Q_SLOTS:
         QVERIFY(!rows(&model).join(',').contains("folded"));
     }
 
+    // The editor (phase 5 step 3): the file to maps and back, unchanged;
+    // odd characters survive.
+    void roundTrip()
+    {
+        const QByteArray text = "headers = true\n[[section]]\nid = \"cloud\"\nname = \"Cloud \\\"stuff\\\"\"\n"
+                                "[[section]]\nid = \"devices\"\nhidden = true\n"
+                                "[[entry]]\nmatch = \"trash\"\nname = \"Bin\"\nicon = \"user-trash\"\npinned = true\n"
+                                "[[entry]]\npath = \"~/Work\"\nsection = \"cloud\"\nhidden = true\n"
+                                "[[entry]]\nsearch = \"~/GoogleDrive\"\nname = \"Drive\\\\photos\"\ntype = \"pictures\"\n"
+                                "changed = \"week\"\nsubfolders = false\ntext = \"a\\tb\"\n";
+        SidebarConfig c;
+        QString error;
+        QVERIFY2(SidebarConfig::parse(text, &c, &error), qPrintable(error));
+        const SidebarConfig back = SidebarConfig::fromMap(c.toMap());
+        SidebarConfig reread;
+        QVERIFY2(SidebarConfig::parse(back.render(), &reread, &error), qPrintable(error + "\n" + back.render()));
+        QCOMPARE(reread.toMap(), c.toMap());
+        QCOMPARE(reread.sections.at(0).name, QStringLiteral("Cloud \"stuff\""));
+        QCOMPARE(reread.entries.at(2).name, QStringLiteral("Drive\\photos"));
+        QCOMPARE(reread.entries.at(2).text, QStringLiteral("a\tb"));
+        QVERIFY(!reread.entries.at(2).subfolders);
+    }
+
+    // What the editor lists: every section (hidden and empty ones too),
+    // hidden entries, and entries that match nothing right now.
+    void editorArrangement()
+    {
+        FakePlaces places;
+        const QString path = freshPath();
+        write(path, "[[section]]\nid = \"cloud\"\nname = \"Cloud\"\n"
+                    "[[section]]\nid = \"spare\"\nname = \"Spare\"\n"
+                    "[[section]]\nid = \"devices\"\nhidden = true\n"
+                    "[[entry]]\nmatch = \"recent\"\nhidden = true\n"
+                    "[[entry]]\nmatch = \"USB stick\"\nsection = \"cloud\"\n"
+                    "[[entry]]\nsearch = \"~/GoogleDrive\"\nname = \"Week\"\nchanged = \"week\"\nsection = \"cloud\"\n");
+        SidebarLayout layout(path, path + ".folded");
+        SidebarModel model(&places, &layout);
+        const QVariantList rows = layout.arrange(layout.draft(), &model);
+        QStringList seen;
+        for (const QVariant &v : rows) {
+            const QVariantMap m = v.toMap();
+            if (m.value("kind") == "section")
+                seen << "[" + m.value("id").toString() + (m.value("hidden").toBool() ? " hidden" : "") + "]";
+            else
+                seen << m.value("name").toString() + (m.value("hidden").toBool() ? " (hidden)" : "")
+                            + (m.value("missing").toBool() ? " (missing)" : "");
+        }
+        QCOMPARE(seen, (QStringList { "[cloud]", "USB stick (missing)", "Week", "[spare]", "[devices hidden]",
+                                      "32 GB Volume", "[places]", "Home", "Recent (hidden)", "Starred", "Network",
+                                      "Trash", "[bookmarks]", "Downloads", "Work", "GoogleDrive" }));
+        // Each place says how to match it, and where it came from.
+        for (const QVariant &v : rows) {
+            const QVariantMap m = v.toMap();
+            if (m.value("name") == "Trash")
+                QCOMPARE(m.value("match").toString(), QStringLiteral("trash"));
+            if (m.value("name") == "Work") {
+                QCOMPARE(m.value("match").toString(), QStringLiteral("~/Work"));
+                QCOMPARE(m.value("entry").toInt(), -1);
+                QCOMPARE(m.value("defaultSection").toString(), QStringLiteral("bookmarks"));
+            }
+            if (m.value("name") == "Week") {
+                QCOMPARE(m.value("type").toString(), QStringLiteral("search"));
+                QCOMPARE(m.value("search").toMap().value("changed").toString(), QStringLiteral("week"));
+            }
+        }
+    }
+
+    // Saving writes the file (old one kept as .bak), and the sidebar follows
+    // at once.
+    void editorSaves()
+    {
+        FakePlaces places;
+        const QString path = freshPath();
+        write(path, "# my notes\n[[entry]]\nmatch = \"recent\"\nhidden = true\n");
+        SidebarLayout layout(path, path + ".folded");
+        SidebarModel model(&places, &layout);
+        QVariantMap draft = layout.draft();
+        QVariantList entries = draft.value("entries").toList();
+        entries << QVariantMap { { "match", "trash" }, { "name", "Bin" }, { "pinned", true } };
+        draft.insert("entries", entries);
+        QCOMPARE(layout.save(draft), QString());
+        QVERIFY(layout.problem().isEmpty());
+        QCOMPARE(rows(&model).first(), QStringLiteral("places:Bin"));
+        QVERIFY(!rows(&model).contains("places:Recent"));
+        QFile bak(path + ".bak");
+        QVERIFY(bak.open(QIODevice::ReadOnly));
+        QVERIFY(bak.readAll().startsWith("# my notes"));
+        // A draft that can't be written as a valid file is refused, and
+        // nothing changes.
+        QVariantMap bad = layout.draft();
+        bad.insert("entries", QVariantList { QVariantMap { { "name", "nothing to match" } } });
+        QVERIFY(layout.save(bad).startsWith("Couldn't save"));
+        QCOMPARE(rows(&model).first(), QStringLiteral("places:Bin"));
+        // An empty draft is the normal sidebar.
+        QCOMPARE(layout.save(QVariantMap()), QString());
+        QCOMPARE(rows(&model).first(), QStringLiteral("places:Home"));
+    }
+
     // Reordering bookmarks in omanta's model arrives as a move, so the
     // sidebar keeps the delegate being dragged.
     void sourceMovesStayMoves()

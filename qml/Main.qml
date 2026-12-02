@@ -1616,6 +1616,12 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             onTriggered: root.openMenuEditor()
         }
 
+        // crow-files: the sidebar editor (sidebar.toml)
+        MenuItem {
+            text: qsTr("Edit Sidebar…")
+            onTriggered: root.openSidebarEditor()
+        }
+
         MenuItem {
             text: qsTr("About Files")
             onTriggered: aboutDialog.open()
@@ -1629,6 +1635,16 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
 
     MenuEditorDialog {
         id: menuEditor
+        onClosed: root.returnFocusToView()
+    }
+
+    // crow-files
+    function openSidebarEditor() {
+        sidebarEditor.show(sidebar.shown, root.currentTab ? root.currentTab.path : "");
+    }
+
+    CrowSidebarEditor {
+        id: sidebarEditor
         onClosed: root.returnFocusToView()
     }
 
