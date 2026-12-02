@@ -169,7 +169,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/tests AND OMANTA_BUILD_TESTS)
 endif()
 foreach(_t IN LISTS _omanta_test_targets)
     get_target_property(_srcs ${_t} SOURCES)
-    if(_srcs MATCHES "src/(DirectoryModel|Application|Platform|FileEntry|FileOperations|FileOperationWorker)\\.cpp")
+    if(_srcs MATCHES "src/(DirectoryModel|Application|Platform|FileEntry|FileOperations|FileOperationWorker|SearchModel)\\.cpp")
         target_link_libraries(${_t} PRIVATE crow_app)
     endif()
 endforeach()
@@ -198,6 +198,7 @@ if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
         ${CMAKE_SOURCE_DIR}/src/Applications.cpp
         ${CMAKE_SOURCE_DIR}/src/ArchiveEngine.cpp
         ${CMAKE_SOURCE_DIR}/src/DirectoryModel.cpp
+        ${CMAKE_SOURCE_DIR}/src/SearchModel.cpp
         ${CMAKE_SOURCE_DIR}/src/FileEntry.cpp)
     set_target_properties(tst_nofreeze PROPERTIES AUTOMOC ON)
     target_compile_definitions(tst_nofreeze PRIVATE QT_NO_KEYWORDS CROW_SLOWFS_BIN="$<TARGET_FILE:crow-slowfs>")

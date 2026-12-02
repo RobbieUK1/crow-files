@@ -29,6 +29,9 @@ Rectangle {
     signal emptyTrashRequested()
     // crow-files: one of the owner's menus.toml commands chosen in the row menu
     signal crowCommandRequested(var entry, var context)
+    // crow-files: a saved search from sidebar.toml was clicked:
+    // { folder, text, type, changed, subfolders }
+    signal crowSearchRequested(var search)
     // The operations popover closed; the window hands the keyboard back —
     // the same contract every dialog honours (see the Phase 3 findings).
     signal opsPopoverClosed()
@@ -239,11 +242,13 @@ Rectangle {
             // crow-files: from sidebar.toml (see `shown`)
             required property int sourceRow
             required property bool folded
+            required property var search
+            readonly property bool savedSearch: search && search.folder !== undefined
 
             // The placeholder sits in the Bookmarks section but has no line
             // in the file, so it is never reordered.
             readonly property bool bookmark: section === "Bookmarks" && !placeholder
-            readonly property bool current: location !== "" && location === root.currentLocation
+            readonly property bool current: location !== "" && location === root.currentLocation && !savedSearch // crow-files
             // This bookmark is the one being dragged into a new place.
             property bool held: false
             // Recent is read-only and Network is not a folder; everywhere
@@ -252,7 +257,7 @@ Rectangle {
             // The New Bookmark placeholder exists only to be dropped on.
             // Reordering takes no file drops, so nothing transfers or gets
             // bookmarked by accident.
-            readonly property bool droppable: !root.picker && !root.reorderMode
+            readonly property bool droppable: !root.picker && !root.reorderMode && !savedSearch // crow-files
                                               && (placeholder
                                               || (location !== ""
                                                   && location !== "recent:///"
@@ -506,6 +511,11 @@ Rectangle {
                     } else if (mouse.button === Qt.MiddleButton) {
                         if (!root.picker && row.location !== "" && row.location !== "network:///")
                             root.openInNewTabRequested(row.location);
+                    } else if (row.savedSearch) { // crow-files
+                        if (root.picker)
+                            root.navigateRequested(row.location);
+                        else
+                            root.crowSearchRequested(row.search);
                     } else if (row.location !== "") {
                         root.navigateRequested(row.location);
                     } else if (row.mountable) {

@@ -35,6 +35,9 @@ FocusScope {
     property string searchDateKind: "modified"
     property string searchDateRange: "any"
     property string searchTypeFilter: "any"
+    // crow-files: a sidebar saved search sets whether it looks in subfolders
+    // ("always" / "never"); "" follows Preferences. Ends with the search.
+    property string crowSearchRecursion: ""
 
     // Expandable folders (Nautilus's use-tree-view) only make sense over a
     // real directory listing in the list view; everywhere else the flat
@@ -186,7 +189,7 @@ FocusScope {
         rootLocation: root.path
         query: root.searchQuery
         contentMode: root.searchContent
-        recursion: Settings.searchInSubfolders
+        recursion: root.crowSearchRecursion !== "" ? root.crowSearchRecursion : Settings.searchInSubfolders // crow-files
         dateKind: root.searchDateKind
         dateRange: root.searchDateRange
         typeFilter: root.searchTypeFilter
@@ -255,6 +258,8 @@ FocusScope {
     onSearchQueryChanged: {
         clearSelection();
         currentIndex = -1;
+        if (searchQuery === "")
+            crowSearchRecursion = ""; // crow-files
     }
 
     // A path handed in from the CLI or a D-Bus reveal names a file to select,

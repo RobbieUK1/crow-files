@@ -104,6 +104,26 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         currentTab.searchContent = !currentTab.searchContent;
     }
 
+    // crow-files: a saved search from the sidebar (sidebar.toml): open its
+    // folder, then search it with the filters set; "*" is any name.
+    function crowOpenSearch(search) {
+        if (!currentTab)
+            return;
+        currentTab.navigate(search.folder);
+        if (currentTab.path !== search.folder) {
+            flash(qsTr("Can't open “%1”").arg(search.folder));
+            return;
+        }
+        currentTab.searchContent = false;
+        currentTab.searchDateKind = "modified";
+        currentTab.searchDateRange = search.changed || "any";
+        currentTab.searchTypeFilter = search.type || "any";
+        currentTab.crowSearchRecursion = search.subfolders === false ? "never" : "always";
+        currentTab.searchQuery = search.text || "*";
+        searchOpen = true;
+        returnFocusToView();
+    }
+
     function closeSearch() {
         searchOpen = false;
         if (currentTab)
@@ -733,6 +753,10 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                 }
                 onEmptyTrashRequested: emptyTrashConfirm.open()
                 onCrowCommandRequested: (entry, context) => root.crowRunCommand(entry, context) // crow-files
+                onCrowSearchRequested: search => { // crow-files
+                    root.crowOpenSearch(search);
+                    root.sidebarOverlayOpen = false;
+                }
             }
 
             // crow-files: drag the sidebar's edge to resize it.

@@ -1,6 +1,7 @@
 #include "SearchModel.h"
 #include "DirectoryModel.h"
 #include "Location.h"
+#include "NetworkFolder.h" // crow-files
 
 namespace {
 
@@ -342,6 +343,10 @@ void SearchModel::restart()
     setUnavailable({});
 
     m_needle = m_query.trimmed().toCaseFolded();
+    // crow-files: "*" is any name; Drive/NAS listings never read files.
+    m_crowAnyName = m_needle == QLatin1String("*");
+    m_crowAttributes = crow::NetworkFolder::applies(m_root) ? crow::NetworkFolder::listingAttributes()
+                                                            : FileEntry::queryAttributes();
     if (m_needle.isEmpty() || m_root.isEmpty()) {
         setSearching(false);
         return;
@@ -632,7 +637,7 @@ void SearchModel::pump()
         ++m_inFlight;
 
         auto *ctx = new EnumerateCtx{ this, m_generation, dir.relPrefix };
-        g_file_enumerate_children_async(dir.file, FileEntry::queryAttributes(),
+        g_file_enumerate_children_async(dir.file, m_crowAttributes, // crow-files
                                         G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
                                         G_PRIORITY_DEFAULT, m_cancellable,
                                         &SearchModel::onEnumerateReady, ctx);
@@ -731,7 +736,7 @@ void SearchModel::consume(GList *infos, const QString &relPrefix)
             m_queue.append({ child, relPath + QLatin1Char('/') });
         }
 
-        if (entry.displayName.toCaseFolded().contains(m_needle) && acceptsEntry(entry))
+        if ((m_crowAnyName || entry.displayName.toCaseFolded().contains(m_needle)) && acceptsEntry(entry)) // crow-files
             matched.append({ std::move(entry), relPath });
     }
 

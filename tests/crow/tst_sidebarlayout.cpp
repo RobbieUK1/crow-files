@@ -136,8 +136,8 @@ private Q_SLOTS:
         QVERIFY(c.entries.isEmpty() && c.sections.isEmpty());
 
         // Mistakes say which line.
-        QVERIFY(parseError("[[entry]]\nname = \"x\"\n").contains("either match"));
-        QVERIFY(parseError("[[entry]]\nmatch = \"a\"\npath = \"/b\"\n").contains("not both"));
+        QVERIFY(parseError("[[entry]]\nname = \"x\"\n").contains("needs one of"));
+        QVERIFY(parseError("[[entry]]\nmatch = \"a\"\npath = \"/b\"\n").contains("needs one of"));
         QVERIFY(parseError("[[entry]]\nmatch = \"a\"\nsection = \"cloud\"\n").startsWith("line 3"));
         QVERIFY(parseError("[[entry]]\npath = \"relative\"\n").contains("full folder path"));
         QVERIFY(parseError("[[section]]\nid = \"Cloud Stuff\"\n").contains("one lower-case word"));
@@ -145,6 +145,47 @@ private Q_SLOTS:
         QVERIFY(parseError("colour = 1\n").contains("unknown setting"));
         QVERIFY(parseError("[[entry]]\nmatch = \"x\"\nhidden = \"yes\"\n").startsWith("line 3"));
         QVERIFY(parseError("[[entry]\n").startsWith("line 1"));
+    }
+
+    void savedSearches()
+    {
+        SidebarConfig c;
+        QString error;
+        QVERIFY2(SidebarConfig::parse("[[entry]]\nsearch = \"~/GoogleDrive\"\nname = \"Drive photos\"\n"
+                                      "type = \"Pictures\"\nchanged = \"week\"\n"
+                                      "[[entry]]\nsearch = \"/srv\"\nname = \"Invoices\"\ntext = \"invoice\"\nsubfolders = false\n",
+                                      &c, &error),
+                 qPrintable(error));
+        QCOMPARE(c.entries.at(0).type, QStringLiteral("pictures"));
+        QCOMPARE(c.entries.at(0).changed, QStringLiteral("week"));
+        QVERIFY(c.entries.at(0).subfolders);
+        QCOMPARE(c.entries.at(1).text, QStringLiteral("invoice"));
+        QVERIFY(!c.entries.at(1).subfolders);
+
+        QVERIFY(parseError("[[entry]]\nsearch = \"/x\"\nname = \"a\"\n").contains("needs text, type or changed"));
+        QVERIFY(parseError("[[entry]]\nsearch = \"/x\"\ntype = \"pictures\"\n").contains("needs a name"));
+        QVERIFY(parseError("[[entry]]\nsearch = \"/x\"\nname = \"a\"\ntype = \"photos\"\n").startsWith("line 4: type should be one of"));
+        QVERIFY(parseError("[[entry]]\nsearch = \"/x\"\nname = \"a\"\nchanged = \"fortnight\"\n").contains("changed should be one of"));
+        QVERIFY(parseError("[[entry]]\npath = \"/x\"\ntype = \"pictures\"\n").contains("are for saved searches"));
+        QVERIFY(parseError("[[entry]]\nsearch = \"/x\"\npath = \"/y\"\n").contains("needs one of"));
+
+        FakePlaces places;
+        const QString path = freshPath();
+        write(path, "[[section]]\nid = \"cloud\"\nname = \"Cloud\"\n"
+                    "[[entry]]\nsearch = \"~/GoogleDrive\"\nname = \"Drive photos this week\"\n"
+                    "type = \"pictures\"\nchanged = \"week\"\nsection = \"cloud\"\n");
+        SidebarLayout layout(path, path + ".folded");
+        SidebarModel model(&places, &layout);
+        const QHash<int, QByteArray> roles = model.roleNames();
+        QCOMPARE(rows(&model).first(), QStringLiteral("cloud:Drive photos this week"));
+        const QVariantMap search = model.index(0, 0).data(roles.key("search")).toMap();
+        QCOMPARE(search.value("folder").toString(), QDir::homePath() + "/GoogleDrive");
+        QCOMPARE(search.value("type").toString(), QStringLiteral("pictures"));
+        QCOMPARE(search.value("changed").toString(), QStringLiteral("week"));
+        QCOMPARE(search.value("text").toString(), QString());
+        QCOMPARE(search.value("subfolders").toBool(), true);
+        QVERIFY(model.index(0, 0).data(roles.key("iconSource")).toString().contains("system-search"));
+        QVERIFY(model.index(1, 0).data(roles.key("search")).toMap().isEmpty()); // Home
     }
 
     void matching()

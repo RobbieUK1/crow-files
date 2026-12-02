@@ -31,7 +31,7 @@ separately and never conflict with upstream merges.
 | `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |
 | `qml/PreferencesDialog.qml` | An "OLED Black Backgrounds" switch under Appearance (with its caption), kept in step with hand edits; sizes converted to size tokens |
 | `qml/Tab.qml` | `crowSelection()`: the selected rows' paths, folder flags and types, for menus.toml conditions |
-| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, that OLED mode blackens the backgrounds live, and that menus.toml rearranges the real context menu; starts each run at 100%, and that sidebar.toml arranges the real sidebar |
+| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, that OLED mode blackens the backgrounds live, and that menus.toml rearranges the real context menu; starts each run at 100%, and that sidebar.toml arranges the real sidebar, including a saved search |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml`, `qml/SidebarResizer.qml`, `qml/CrowMenus.qml` and `qml/MenuEditorDialog.qml` added to the QML file list (Sizes as a singleton) |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
@@ -42,7 +42,11 @@ separately and never conflict with upstream merges.
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
 | `src/FileOperationWorker.cpp` | File copies go through `crow::withRetry` (Drive/NAS: retried after a dropped connection); `copyStaged` reports temporary folders it couldn't remove, which are removed afterwards |
 | `src/FileOperations.{h,cpp}` | A `crow::TransferPace` words slow or stalled Drive/NAS copies on the progress line |
-| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button; sizes converted to size tokens. Phase 4 step 2: the row menu's items have `crow:<id>` names and `CrowMenus.label` texts, the menu is arranged by `CrowMenus` on open (objectName `sidebarRowMenu`), and a `crowCommandRequested` signal hands the owner's commands to the window. Phase 5 step 1: the list shows `Platform.crowSidebar.model(places)` (sidebar.toml) instead of `places`; sections come from its `group` role, with a header that folds a named section; `mount`, `eject` and `moveBookmark` take the row's `sourceRow`; rows hide while folded |
+| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button; sizes converted to size tokens. Phase 4 step 2: the row menu's items have `crow:<id>` names and `CrowMenus.label` texts, the menu is arranged by `CrowMenus` on open (objectName `sidebarRowMenu`), and a `crowCommandRequested` signal hands the owner's commands to the window. Phase 5 step 1: the list shows `Platform.crowSidebar.model(places)` (sidebar.toml) instead of `places`; sections come from its `group` role, with a header that folds a named section; `mount`, `eject` and `moveBookmark` take the row's `sourceRow`; rows hide while folded; Phase 5 step 2: a `crowSearchRequested` signal for saved-search rows (never highlighted, take no drops) |
+| `src/SearchModel.{h,cpp}` | Phase 5 step 2: the query `*` matches any name (filter-only saved searches), and Drive/NAS walks ask for `NetworkFolder::listingAttributes()` (no file reads) |
+| `src/IconImageProvider.cpp` | Phase 5 step 2: a `search` glyph (magnifying glass) for `system-search`, `edit-find` and `folder-saved-search` |
+| `qml/Tab.qml` (saved searches) | Phase 5 step 2: `crowSearchRecursion`, set by a saved search and cleared with the search; the search model's recursion follows it when set |
+| `qml/Main.qml` (saved searches) | Phase 5 step 2: `crowOpenSearch(search)`, wired to the sidebar's `crowSearchRequested` |
 | `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too. Also a `setCrowHook` hook in `ThumbnailProvider`, which hands Drive/NAS requests to `crow/app/ThumbHandoff` |
 
 ## Files added by the fork
@@ -82,7 +86,7 @@ separately and never conflict with upstream merges.
 | `tests/crow/tst_appearance.cpp` | settings.toml: parsing, steps and limits, saving, live hand edits, mistakes |
 | `crow/app/AppHealth.*` | The window's shared `LocationHealth` |
 | `crow/app/StallWatch.*` | With `CROW_STALL_LOG=FILE`, logs every time the window's thread is late by over 100 ms (the freeze check) |
-| `tests/crow/tst_nofreeze.cpp` | Every path check and folder-model call the window makes, against a frozen crow-slowfs mount: each must answer within 100 ms |
+| `tests/crow/tst_nofreeze.cpp` | Every path check and folder-model call the window makes, against a frozen crow-slowfs mount: each must answer within 100 ms; Drive/NAS listings and searches read no files |
 | `crow/app/ThumbHandoff.*` | The app's side of "hand off, don't decode": Drive/NAS thumbnails come from the cache (checked without touching the file) or from crow-thumbd over D-Bus, never from a decode in the window |
 | `crow/thumbd/CacheRepair.*` | One-off re-save of thumbnails written before the `savePng` fix (only `Software=omanta` ones), run once by crow-thumbd |
 | `crow/thumbd/Crawler.*` | Folder walking on worker threads |

@@ -30,6 +30,14 @@
 //   path = "~/GoogleDrive/eBay Photos"
 //   name = "eBay Photos"
 //   section = "cloud"
+//
+//   [[entry]]                 # ...or a saved search (phase 5 step 2)
+//   search = "~/GoogleDrive"  # the folder it looks in
+//   name = "Drive photos this week"
+//   text = ""                 # part of the name; empty = any name
+//   type = "pictures"         # omanta's search types
+//   changed = "week"          # today, yesterday, week, month, year
+//   subfolders = true         # look in folders inside it too (the default)
 
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
@@ -56,6 +64,11 @@ struct SidebarEntry
 {
     QString match; // changes an existing entry
     QString path;  // or adds a folder
+    QString search; // or a saved search in this folder
+    QString text;
+    QString type = QStringLiteral("any");
+    QString changed = QStringLiteral("any");
+    bool subfolders = true;
     QString name;
     QString icon;
     QString section;
@@ -73,6 +86,8 @@ struct SidebarConfig
     static const QStringList &builtinSections();        // places, bookmarks, devices
     static QString builtinSectionTitle(const QString &id); // "Places"…
     static const QStringList &builtinIds();             // home, recent, starred, network, trash
+    static const QStringList &searchTypes();            // as omanta's SearchModel::typeFilters()
+    static const QStringList &searchChanged();          // as its date ranges
     // The section ids in the order shown: listed ones, then the built-ins
     // the file leaves out, in omanta's order.
     QStringList sectionOrder() const;
@@ -147,6 +162,7 @@ public:
         GroupRole,       // the section id shown under: "places", "cloud"…
         FoldedRole,      // its section is folded away
         CustomRole,      // one of sidebar.toml's own folders
+        SearchRole,      // a saved search: { folder, text, type, changed, subfolders }, else {}
     };
 
     SidebarModel(QAbstractItemModel *source, SidebarLayout *layout);

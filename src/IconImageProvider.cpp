@@ -57,6 +57,9 @@ const Glyph kGlyphs[] = {
       R"(<path fill="%C%" fill-rule="evenodd" d="M4 6 a2 2 0 0 1 2-2 h12 a2 2 0 0 1 2 2 v12 a2 2 0 0 1 -2 2 H6 a2 2 0 0 1 -2-2 z M10.5 5.8 v12.4 H18 a.2 .2 0 0 0 .2-.2 V6 a.2 .2 0 0 0 -.2-.2 z"/>)" },
     { "bookmark",
       R"(<path fill="%C%" d="M7 4.7 A2.7 2.7 0 0 1 9.7 2 h4.6 A2.7 2.7 0 0 1 17 4.7 V20.8 a.8 .8 0 0 1 -1.3 .6 L12 18.3 8.3 21.4 A.8 .8 0 0 1 7 20.8 z"/>)" },
+    // crow-files: saved searches in the sidebar (sidebar.toml)
+    { "search",
+      R"(<path fill="%C%" fill-rule="evenodd" d="M10.5 3.5 a7 7 0 0 1 5.6 11.2 l4.1 4.1 a1.2 1.2 0 0 1 -1.7 1.7 l-4.1-4.1 A7 7 0 1 1 10.5 3.5 z M10.5 5.8 a4.7 4.7 0 1 0 0 9.4 4.7 4.7 0 0 0 0-9.4 z"/>)" },
     { "star",
       R"(<path fill="%C%" d="M12 2.8 a1 1 0 0 1 .9 .6 l2.3 4.9 5.2 .7 a1 1 0 0 1 .6 1.7 l-3.9 3.7 1 5.3 a1 1 0 0 1 -1.5 1 L12 18.2 l-4.6 2.5 a1 1 0 0 1 -1.5-1 l1-5.3 -3.9-3.7 a1 1 0 0 1 .6-1.7 l5.2-.7 2.3-4.9 a1 1 0 0 1 .9-.6 z"/>)" },
 };
@@ -148,6 +151,8 @@ QString glyphForName(QString name)
     if (name == QLatin1String("folder-videos")) return QStringLiteral("video");
     if (name == QLatin1String("document-open-recent")) return QStringLiteral("clock");
     if (name == QLatin1String("user-bookmarks")) return QStringLiteral("bookmark");
+    if (name == QLatin1String("system-search") || name == QLatin1String("edit-find")
+        || name == QLatin1String("folder-saved-search")) return QStringLiteral("search"); // crow-files
     if (name.startsWith(QLatin1String("starred")) || name.startsWith(QLatin1String("star")))
         return QStringLiteral("star");
     // Order matters: "user-trash-full" also startsWith "user-trash".

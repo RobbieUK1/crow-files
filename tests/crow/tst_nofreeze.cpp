@@ -5,6 +5,7 @@
 // a FUSE mount only; skipped without FUSE.
 
 #include "DirectoryModel.h"
+#include "SearchModel.h"
 #include "FolderMemory.h"
 #include "FolderPoller.h"
 #include "Location.h"
@@ -200,6 +201,25 @@ private Q_SLOTS:
         const QByteArray log = ops.readAll();
         QVERIFY2(!log.contains("\topen\t") && !log.contains("\tread\t"), log.constData());
         QVERIFY(log.contains("\treaddir\t")); // the log does work
+    }
+
+    // A saved search on Drive/NAS (phase 5 step 2: pictures, any name)
+    // walks it the same way: types from names, nothing opened or read.
+    void searchReadsNoFiles()
+    {
+        QFile ops(m_root.filePath(QStringLiteral("ops.log")));
+        QVERIFY(ops.open(QIODevice::ReadWrite | QIODevice::Truncate));
+        SearchModel model;
+        model.setRecursion(QStringLiteral("always"));
+        model.setTypeFilter(QStringLiteral("pictures"));
+        model.setRootLocation(m_mount + QStringLiteral("/Pngs"));
+        model.setQuery(QStringLiteral("*"));
+        QTRY_COMPARE_WITH_TIMEOUT(model.count(), 2, 5000); // one.png, two.png; not notes.txt
+        QTRY_VERIFY_WITH_TIMEOUT(!model.searching(), 5000);
+        QCOMPARE(model.count(), 2);
+        const QByteArray log = ops.readAll();
+        QVERIFY2(!log.contains("\topen\t") && !log.contains("\tread\t"), log.constData());
+        QVERIFY(log.contains("\treaddir\t"));
     }
 
     // Spec, "Sidebar indicators": reachability for Drive/NAS entries,

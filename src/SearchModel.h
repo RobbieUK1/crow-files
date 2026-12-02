@@ -168,6 +168,10 @@ private:
     QString m_dateRange = QStringLiteral("any");
     QString m_typeFilter = QStringLiteral("any");
     bool m_descend = true; // computed per search from m_recursion + the root
+    // crow-files: "*" matches every name (a saved search that only filters),
+    // and Drive/NAS walks ask for types from names only (crow/app/NetworkFolder.h).
+    bool m_crowAnyName = false;
+    const char *m_crowAttributes = nullptr;
     QString m_unavailableReason;
     TrackerSparqlConnection *m_sparql = nullptr;
     bool m_sparqlFailed = false;

@@ -1855,6 +1855,47 @@ void TestQmlViews::crowSidebarFollowsSidebarToml()
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(findItem(sidebar, "section", QStringLiteral("cloud"))));
     QTRY_VERIFY(row(QStringLiteral("Album Pics"))->isVisible());
 
+    // A saved search (phase 5 step 2): pictures changed this week, in the
+    // album and below. Clicking it opens the album and searches it.
+    tree.writeFile("album/new.jpg");
+    tree.writeFile("album/sub/deeper.png");
+    tree.writeFile("album/notes.txt");
+    const QString old = tree.writeFile("album/old.jpg");
+    {
+        QFile f(old);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(-60), QFileDevice::FileModificationTime));
+    }
+    {
+        QFile f(sidebarFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[[entry]]\nsearch = \"" + album.toUtf8() + "\"\nname = \"Recent pics\"\n"
+                "type = \"pictures\"\nchanged = \"week\"\n");
+    }
+    QTRY_VERIFY(row(QStringLiteral("Recent pics")));
+    auto *tab = window->property("currentTab").value<QObject *>();
+    QVERIFY(QMetaObject::invokeMethod(tab, "navigate", Q_ARG(QVariant, tree.path())));
+    QTRY_COMPARE(window->property("currentPath").toString(), tree.path());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(row(QStringLiteral("Recent pics"))));
+    QTRY_COMPARE(window->property("currentPath").toString(), album);
+    QCOMPARE(tab->property("searchQuery").toString(), QStringLiteral("*"));
+    QCOMPARE(tab->property("searchTypeFilter").toString(), QStringLiteral("pictures"));
+    QCOMPARE(tab->property("searchDateRange").toString(), QStringLiteral("week"));
+    QVERIFY(window->property("searchOpen").toBool());
+    auto *tabItem = qobject_cast<QQuickItem *>(tab);
+    QTRY_VERIFY(findFileRow(tabItem, tree.filePath("album/new.jpg")));
+    QTRY_VERIFY(findFileRow(tabItem, tree.filePath("album/sub/deeper.png")));
+    QTRY_VERIFY(!tab->property("searching").toBool());
+    QVERIFY(!findFileRow(tabItem, tree.filePath("album/notes.txt")));
+    QVERIFY(!findFileRow(tabItem, old));
+    // The row isn't highlighted as the folder, and closing the search goes
+    // back to the plain folder, following Preferences again.
+    QVERIFY(!row(QStringLiteral("Recent pics"))->property("current").toBool());
+    QCOMPARE(tab->property("crowSearchRecursion").toString(), QStringLiteral("always"));
+    QVERIFY(QMetaObject::invokeMethod(window, "closeSearch"));
+    QCOMPARE(tab->property("crowSearchRecursion").toString(), QString());
+    QTRY_VERIFY(findFileRow(tabItem, tree.filePath("album/notes.txt")));
+
     // Emptying the file puts omanta's sidebar back, live.
     {
         QFile f(sidebarFile);

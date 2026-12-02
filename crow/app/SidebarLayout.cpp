@@ -137,6 +137,22 @@ const QStringList &SidebarConfig::builtinIds()
     return ids;
 }
 
+const QStringList &SidebarConfig::searchTypes()
+{
+    static const QStringList types = { QStringLiteral("any"), QStringLiteral("folders"), QStringLiteral("documents"),
+                                       QStringLiteral("illustration"), QStringLiteral("music"), QStringLiteral("pdf"),
+                                       QStringLiteral("pictures"), QStringLiteral("presentations"),
+                                       QStringLiteral("spreadsheets"), QStringLiteral("text"), QStringLiteral("videos") };
+    return types;
+}
+
+const QStringList &SidebarConfig::searchChanged()
+{
+    static const QStringList ranges = { QStringLiteral("any"), QStringLiteral("today"), QStringLiteral("yesterday"),
+                                        QStringLiteral("week"), QStringLiteral("month"), QStringLiteral("year") };
+    return ranges;
+}
+
 QStringList SidebarConfig::sectionOrder() const
 {
     QStringList order;
@@ -196,17 +212,42 @@ bool SidebarConfig::parse(const QByteArray &text, SidebarConfig *out, QString *e
                 const toml::table *t = item.as_table();
                 if (!t)
                     fail(&item, QStringLiteral("entries are written as [[entry]]"));
-                rejectUnknownKeys(*t, { "match", "path", "name", "icon", "section", "hidden", "pinned" },
+                rejectUnknownKeys(*t, { "match", "path", "search", "name", "icon", "section", "hidden", "pinned",
+                                        "text", "type", "changed", "subfolders" },
                                   QStringLiteral(" in an [[entry]]"));
                 SidebarEntry e;
                 e.line = lineOf(item);
                 e.match = getString(*t, "match").trimmed();
                 e.path = getString(*t, "path").trimmed();
-                if (e.match.isEmpty() == e.path.isEmpty())
-                    fail(&item, QStringLiteral("an [[entry]] needs either match = \"…\" (to change an entry) "
-                                               "or path = \"…\" (to add a folder), not both"));
+                e.search = getString(*t, "search").trimmed();
+                if (int(!e.match.isEmpty()) + int(!e.path.isEmpty()) + int(!e.search.isEmpty()) != 1)
+                    fail(&item, QStringLiteral("an [[entry]] needs one of match = \"…\" (to change an entry), "
+                                               "path = \"…\" (to add a folder) or search = \"…\" (a saved search)"));
                 if (!e.path.isEmpty() && !looksLikeLocation(e.path))
                     fail(t->get("path"), QStringLiteral("path should be a full folder path, such as \"~/Work\""));
+                if (!e.search.isEmpty() && !looksLikeLocation(e.search))
+                    fail(t->get("search"), QStringLiteral("search should be the full path of the folder to look in, such as \"~/GoogleDrive\""));
+                const bool searchKeys = t->get("text") || t->get("type") || t->get("changed") || t->get("subfolders");
+                if (searchKeys && e.search.isEmpty())
+                    fail(&item, QStringLiteral("text, type, changed and subfolders are for saved searches (search = \"…\")"));
+                if (!e.search.isEmpty()) {
+                    e.text = getString(*t, "text").trimmed();
+                    if (t->get("type")) {
+                        e.type = getString(*t, "type").trimmed().toLower();
+                        if (!searchTypes().contains(e.type))
+                            fail(t->get("type"), QStringLiteral("type should be one of: %1").arg(searchTypes().join(QStringLiteral(", "))));
+                    }
+                    if (t->get("changed")) {
+                        e.changed = getString(*t, "changed").trimmed().toLower();
+                        if (!searchChanged().contains(e.changed))
+                            fail(t->get("changed"), QStringLiteral("changed should be one of: %1").arg(searchChanged().join(QStringLiteral(", "))));
+                    }
+                    e.subfolders = t->get("subfolders") ? getBool(*t, "subfolders") : true;
+                    if (e.text.isEmpty() && e.type == QLatin1String("any") && e.changed == QLatin1String("any"))
+                        fail(&item, QStringLiteral("a saved search needs text, type or changed (for a plain folder, use path)"));
+                    if (e.name.isEmpty() && getString(*t, "name").isEmpty())
+                        fail(&item, QStringLiteral("a saved search needs a name to show in the sidebar"));
+                }
                 e.name = getString(*t, "name");
                 e.icon = getString(*t, "icon").trimmed();
                 e.section = getString(*t, "section").trimmed();
@@ -279,13 +320,35 @@ QByteArray SidebarConfig::templateText()
         "#   section = \"cloud\"\n"
         "#   icon = \"folder-remote\"\n"
         "#\n"
+        "# Icons that show in the sidebar: folder, user-home, folder-documents,\n"
+        "# folder-download, folder-music, folder-pictures, folder-videos,\n"
+        "# document-open-recent, user-bookmarks, starred, user-trash,\n"
+        "# network-workgroup, drive-harddisk, image-x-generic, video-x-generic,\n"
+        "# audio-x-generic, package-x-generic, application-x-executable,\n"
+        "# system-search. Others show as a plain file.\n"
+        "#\n"
         "# To add a folder of your own, give its path instead of match:\n"
         "#\n"
         "#   [[entry]]\n"
         "#   path = \"~/GoogleDrive/eBay Photos\"\n"
         "#   name = \"eBay Photos\"\n"
         "#   section = \"cloud\"\n"
-        "#   pinned = true\n");
+        "#   pinned = true\n"
+        "#\n"
+        "# A saved search: \"search\" is the folder to look in. Clicking it opens\n"
+        "# the folder and searches it, with the filters set. Give at least one of:\n"
+        "#   text     part of the name (leave it out for any name)\n"
+        "#   type     any, folders, documents, illustration, music, pdf, pictures,\n"
+        "#            presentations, spreadsheets, text, videos\n"
+        "#   changed  any, today, yesterday, week, month, year\n"
+        "# subfolders = false looks in the folder itself only.\n"
+        "#\n"
+        "#   [[entry]]\n"
+        "#   search = \"~/GoogleDrive\"\n"
+        "#   name = \"Drive photos this week\"\n"
+        "#   type = \"pictures\"\n"
+        "#   changed = \"week\"\n"
+        "#   section = \"cloud\"\n");
 }
 
 bool sidebarMatches(const QString &match, const SidebarPlace &place)
@@ -487,11 +550,12 @@ QList<SidebarModel::Row> SidebarModel::build() const
     }
     for (int i = 0; i < config.entries.size(); ++i) {
         const SidebarEntry &e = config.entries.at(i);
-        if (e.path.isEmpty() || e.hidden)
+        if ((e.path.isEmpty() && e.search.isEmpty()) || e.hidden)
             continue;
         Row row;
         row.entry = i;
-        row.key = QStringLiteral("custom|") + normalLocation(e.path);
+        row.key = e.search.isEmpty() ? QStringLiteral("custom|") + normalLocation(e.path)
+                                     : QStringLiteral("search|") + normalLocation(e.search) + QLatin1Char('|') + e.name;
         row.group = e.section.isEmpty() ? QStringLiteral("places") : e.section;
         addRow(row);
     }
@@ -583,6 +647,14 @@ QVariant SidebarModel::data(const QModelIndex &index, int role) const
     case GroupRole: return row.group;
     case FoldedRole: return sectionInfo(row.group).value(QStringLiteral("folded")).toBool();
     case CustomRole: return row.sourceRow < 0;
+    case SearchRole:
+        if (!entry || entry->search.isEmpty() || row.sourceRow >= 0)
+            return QVariantMap();
+        return QVariantMap { { QStringLiteral("folder"), normalLocation(entry->search) },
+                             { QStringLiteral("text"), entry->text },
+                             { QStringLiteral("type"), entry->type },
+                             { QStringLiteral("changed"), entry->changed },
+                             { QStringLiteral("subfolders"), entry->subfolders } };
     default: break;
     }
     const QByteArray name = m_sourceRoles.key(role);
@@ -598,10 +670,11 @@ QVariant SidebarModel::data(const QModelIndex &index, int role) const
         return {};
     if (name == "name")
         return entry->name.isEmpty() ? QFileInfo(normalLocation(entry->path)).fileName() : entry->name;
+    const bool search = !entry->search.isEmpty();
     if (name == "location")
-        return normalLocation(entry->path);
+        return normalLocation(search ? entry->search : entry->path);
     if (name == "iconSource")
-        return iconUrl(QStringLiteral("folder-symbolic,folder"));
+        return iconUrl(search ? QStringLiteral("system-search-symbolic,system-search") : QStringLiteral("folder-symbolic,folder"));
     if (name == "section")
         return QStringLiteral("Custom");
     if (name == "mountable" || name == "ejectable" || name == "placeholder")
@@ -616,6 +689,7 @@ QHash<int, QByteArray> SidebarModel::roleNames() const
     names.insert(GroupRole, "group");
     names.insert(FoldedRole, "folded");
     names.insert(CustomRole, "custom");
+    names.insert(SearchRole, "search");
     return names;
 }
 
