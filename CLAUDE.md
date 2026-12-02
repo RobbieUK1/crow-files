@@ -36,8 +36,10 @@ Omarchy. Read **docs/SPEC.md** and **FORK.md** at the start of every session.
   plain config.
 - Run `./bin/test` before every commit, and `./bin/test-sanitizers` before
   merging a phase. All must pass.
-- Keep the GitHub repo (RobbieUK1/crow-files) private until release. Don't
-  send changes upstream unless the owner asks.
+- The GitHub repo (RobbieUK1/crow-files) is public since 2026-12-02: never
+  commit personal details (the owner's email, NAS name, home paths); commits
+  use the owner's GitHub no-reply address. Don't send changes upstream unless
+  the owner asks.
 
 ## Code layout
 

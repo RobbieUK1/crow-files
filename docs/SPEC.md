@@ -321,7 +321,7 @@ The total is about 4–5 months full-time. The fork is usable from phase 0 onwar
 - No blocking I/O on the UI thread. No fixed pixel sizes in new or touched QML; use the size tokens.
 - No plugin loading.
 - Run `./bin/test` before every commit, and the sanitizer run (`./bin/test-sanitizers`) before merging a phase. All must pass.
-- Keep the repo private on GitHub (RobbieUK1) until release.
+- The repo on GitHub (RobbieUK1) went public on 2026-12-02 (release). Before that, the owner's commits had their email replaced with GitHub's private stand-in address; this checkout commits with that address.
 
 ## Open questions
 
