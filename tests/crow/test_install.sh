@@ -38,7 +38,8 @@ installer() { HOME="$T/home" PATH="$T/stubs:/usr/bin:/bin" CROW_MOUNTINFO="$1" T
 # 1. From the checkout, no Drive yet: everything offered.
 out=$(installer "$T/no-mounts" "$SRC/install.sh" --dry-run)
 check fresh "$out" "Using this copy: $SRC" "would run: makepkg -sif" \
-    "would run: systemctl --user enable --now crow-thumbd.service" \
+    "would run: systemctl --user enable crow-thumbd.service" \
+    "would run: systemctl --user restart crow-thumbd.service" \
     "would run: rclone config create gdrive drive scope=drive" \
     "would write $T/home/.config/systemd/user/crow-files-gdrive.service" \
     "would run: systemctl --user enable --now crow-files-gdrive.service" \
@@ -54,6 +55,15 @@ cp "$SRC/install.sh" "$T/elsewhere/install.sh"
 out=$(installer "$T/no-mounts" "$T/elsewhere/install.sh" --dry-run)
 check download "$out" "Downloading to $T/home/.local/src/crow-files" \
     "would run: git clone --depth 1 https://github.com/RobbieUK1/crow-files.git $T/home/.local/src/crow-files"
+
+# 3b. Run again later: it updates that copy, dropping the version line the
+# last build wrote into the PKGBUILD first (or the pull refuses).
+mkdir -p "$T/home/.local/src/crow-files/.git"
+out=$(installer "$T/no-mounts" "$T/elsewhere/install.sh" --dry-run)
+check update "$out" "Updating $T/home/.local/src/crow-files" \
+    "would run: git -C $T/home/.local/src/crow-files checkout -- packaging/PKGBUILD" \
+    "would run: git -C $T/home/.local/src/crow-files pull --ff-only"
+rm -rf "$T/home/.local"
 
 # 4. Uninstall.
 out=$(installer "$T/no-mounts" "$SRC/install.sh" --uninstall --dry-run)

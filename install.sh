@@ -88,6 +88,9 @@ else
     have git || run sudo pacman -S --needed --noconfirm git
     if [ -d "$SRC_DIR/.git" ]; then
         say "Updating $SRC_DIR"
+        # Each build rewrites the version line in the PKGBUILD; drop that
+        # first, or the update refuses to overwrite it.
+        run git -C "$SRC_DIR" checkout -- packaging/PKGBUILD
         run git -C "$SRC_DIR" pull --ff-only
     else
         say "Downloading to $SRC_DIR"
@@ -114,7 +117,10 @@ fi
 
 step "3/5  Background thumbnails"
 run systemctl --user daemon-reload
-run systemctl --user enable --now crow-thumbd.service
+run systemctl --user enable crow-thumbd.service
+# Restart, not just start: on an update the one already running is the old
+# version, and "start" leaves a running service as it is.
+run systemctl --user restart crow-thumbd.service
 say "Running. Watched folders can be added in Preferences (Ctrl + ,)."
 
 # ---- 3. Google Drive ------------------------------------------------------------------
@@ -193,4 +199,7 @@ fi
 took=$(( $(date +%s) - started ))
 step "Crow Files is installed ($((took / 60)) min $((took % 60)) s)"
 say "Open it with Super + Shift + F, or from the app launcher."
+if pgrep -x omanta >/dev/null 2>&1; then
+    say "Crow Files is open: close every window and open it again to use this version."
+fi
 say "Settings: Ctrl + , in Crow Files. To remove it: install.sh --uninstall"
