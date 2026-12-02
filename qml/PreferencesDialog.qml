@@ -25,6 +25,7 @@ Dialog {
     // contentItem (a ScrollView here and there) before it lifts itself out.
     readonly property Item closeButton: DialogCloseButton { dialog: root }
     title: qsTr("Preferences")
+    signal crowEditorRequested(string which) // crow-files
     padding: Sizes.px(24)
     // Keep the cards centred while leaving room for the bar in the margin.
     leftPadding: rightPadding
@@ -611,6 +612,12 @@ Dialog {
                 text: Colors.dark
                       ? qsTr("Keeps the Omarchy theme's colours but makes the backgrounds true black.")
                       : qsTr("Only for dark themes: the current theme is light, so this has no effect until a dark theme is chosen.")
+            }
+
+            // crow-files: zoom, the editors, background thumbnails, the bar.
+            CrowPreferences {
+                width: parent.width
+                onEditorRequested: which => { root.close(); root.crowEditorRequested(which); }
             }
 
             Item { width: Sizes.px(1); height: Sizes.px(8) }

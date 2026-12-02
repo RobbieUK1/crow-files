@@ -288,9 +288,11 @@ Each phase ends in something usable. Don't start a phase until the previous one'
 5. **Sidebar** (about 2–3 weeks)
    - `sidebar.toml`, section and entry editing, custom entries, sizing.
    - Done when: every section and entry can be renamed, moved, hidden and restored, and a filtered-view entry works.
+   - *Passed 2026-12-02:* the owner installed r73 and confirmed the sidebar editor, saved searches (with the future-date rule) and Reset Everything. Separate sidebar text and icon sizes were offered and not taken up; not built.
 6. **Polish and release** (about 1–2 weeks)
    - Preferences pages for all of the above, export/import, installer with the Waybar option, README.
    - Done when: a fresh Omarchy install goes from installer to working app with Drive thumbnails in under 5 minutes.
+   - *Built (phase 6 step 1, 2026-12-02):* Preferences → "Crow Files" and "Background Thumbnails", at the end of omanta's Preferences (`qml/CrowPreferences.qml`, `crow/app/CrowControl`). Zoom (a slider, applied on release, and Reset), the sidebar's width (Reset), buttons for the menu and sidebar editors, the thumbnail service's status (asked every 3 s while Preferences is open, never waited on) with Check Now, a pause switch, the watched folders (each with its picture count, Pause/Resume and Remove) and "Watch a Folder", and "Show on the Omarchy Bar" (runs `crow-files-bar install/remove`, which backs up the bar settings). **Decision — locations.toml is edited in place:** only the lines involved change (a `[[watch]]` block added at the end or removed, its `paused` line set; the top-level `paused`), so the owner's comments survive, and the result is parsed before it's written. The per-location policies (parallel jobs, sizes…) stay in the file: they are tuning, not everyday settings. `LocationsConfig` moved to `crow/common` so the app can check the file. Tests and the sandbox use their own locations file (`CROW_LOCATIONS_FILE`) and never touch the bar. Checks: `tst_crowcontrol`, `tst_qmlviews` (`crowPreferencesSection`).
 
 The total is about 4–5 months full-time. The fork is usable from phase 0 onward.
 

@@ -3,22 +3,25 @@
 
 pkg_check_modules(FUSE3 IMPORTED_TARGET fuse3)
 
-# Shared by the app and crow-thumbd: Qt Core only.
+find_package(tomlplusplus 3.4 REQUIRED)
+
+# Shared by the app and crow-thumbd: Qt Core and toml++.
 add_library(crow_common STATIC
     common/LocationDetector.cpp
     common/LocationDetector.h
     common/LocationHealth.cpp
     common/LocationHealth.h
+    common/LocationsConfig.cpp
+    common/LocationsConfig.h
     common/RcloneMountCheck.cpp
     common/RcloneMountCheck.h
 )
 target_include_directories(crow_common PUBLIC common)
 target_compile_definitions(crow_common PUBLIC QT_NO_KEYWORDS)
-target_link_libraries(crow_common PUBLIC Qt6::Core)
+target_link_libraries(crow_common PUBLIC Qt6::Core tomlplusplus::tomlplusplus)
 set_target_properties(crow_common PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Sql QmlIntegration Network)
-find_package(tomlplusplus 3.4 REQUIRED)
 find_package(exiv2 REQUIRED) # 0.28 API (Exiv2::Image::UniquePtr)
 
 # crow-thumbd's logic, as a library so the tests drive the real thing.
@@ -33,7 +36,6 @@ add_library(crow_thumbd_core STATIC
     thumbd/EmbeddedPreview.cpp thumbd/EmbeddedPreview.h
     thumbd/Index.cpp thumbd/Index.h
     thumbd/JobQueue.cpp thumbd/JobQueue.h
-    thumbd/LocationsConfig.cpp thumbd/LocationsConfig.h
     thumbd/Renderer.cpp thumbd/Renderer.h
     thumbd/Service.cpp thumbd/Service.h
     ${CMAKE_SOURCE_DIR}/src/ThumbnailProvider.cpp
@@ -115,6 +117,8 @@ endif()
 # The app's side: Drive and NAS thumbnails come from crow-thumbd (linked
 # into omanta; hooked in from src/main.cpp and src/ThumbnailProvider.*).
 add_library(crow_app STATIC
+    app/CrowControl.cpp
+    app/CrowControl.h
     app/Appearance.cpp
     app/Appearance.h
     app/AppHealth.cpp
@@ -151,6 +155,9 @@ if(OMANTA_BUILD_TESTS)
     crow_test(tst_menulayout)
     target_link_libraries(tst_menulayout PRIVATE crow_app)
     set_target_properties(tst_menulayout PROPERTIES AUTOMOC ON)
+    crow_test(tst_crowcontrol)
+    target_link_libraries(tst_crowcontrol PRIVATE crow_app)
+    set_target_properties(tst_crowcontrol PROPERTIES AUTOMOC ON)
     crow_test(tst_sidebarlayout)
     target_link_libraries(tst_sidebarlayout PRIVATE crow_app)
     set_target_properties(tst_sidebarlayout PROPERTIES AUTOMOC ON)
@@ -234,13 +241,15 @@ if(OMANTA_BUILD_TESTS)
         set_property(TEST ${_t} DIRECTORY ${CMAKE_SOURCE_DIR}/tests APPEND PROPERTY ENVIRONMENT
                      "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml"
                      "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
-                     "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml")
+                     "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml"
+                     "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml")
     endforeach()
     get_property(_crow_tests DIRECTORY PROPERTY TESTS)
     foreach(_t IN LISTS _crow_tests)
         set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
                      "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml"
                      "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
-                     "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml")
+                     "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml"
+                     "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml")
     endforeach()
 endif()

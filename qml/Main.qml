@@ -1651,6 +1651,8 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
     PreferencesDialog {
         id: preferencesDialog
         onClosed: root.returnFocusToView()
+        // crow-files: the editors' buttons in Preferences → Crow Files.
+        onCrowEditorRequested: which => Qt.callLater(which === "menus" ? root.openMenuEditor : root.openSidebarEditor)
     }
 
     ShortcutsDialog {

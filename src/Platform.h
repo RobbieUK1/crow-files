@@ -22,6 +22,8 @@ class Platform : public QObject
     Q_PROPERTY(QObject *crowMenus READ crowMenus CONSTANT)
     // crow-files: sidebar.toml (crow/app/SidebarLayout.h).
     Q_PROPERTY(QObject *crowSidebar READ crowSidebar CONSTANT)
+    // crow-files: Preferences → Crow Files (crow/app/CrowControl.h).
+    Q_PROPERTY(QObject *crowControl READ crowControl CONSTANT)
 
 public:
     explicit Platform(QObject *parent = nullptr);
@@ -30,6 +32,7 @@ public:
     QObject *crowAppearance() const; // crow-files
     QObject *crowMenus() const; // crow-files
     QObject *crowSidebar() const; // crow-files
+    QObject *crowControl() const; // crow-files
 
     Q_INVOKABLE QString homePath() const;
     Q_INVOKABLE QString parentPath(const QString &path) const;

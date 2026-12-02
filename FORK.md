@@ -19,7 +19,7 @@ separately and never conflict with upstream merges.
 | --- | --- |
 | `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off |
 | `qml/Main.qml` (menu editor) | Phase 4 step 3: an "Edit Menus…" item in the main menu, `openMenuEditor()` and one `MenuEditorDialog` |
-| `qml/Main.qml` (sidebar editor) | Phase 5 step 3: an "Edit Sidebar…" item in the main menu, `openSidebarEditor()` and one `CrowSidebarEditor` |
+| `qml/Main.qml` (sidebar editor) | Phase 5 step 3: an "Edit Sidebar…" item in the main menu, `openSidebarEditor()` and one `CrowSidebarEditor`; phase 6: Preferences' editor buttons open them |
 | `qml/Main.qml` (tab menu) | Phase 4 step 2: a right-click menu on tabs (omanta has none): `tabMenu` with New Tab, Reload, Copy Location, Close Other Tabs, Close Tabs to the Right, Close Tab, arranged by `CrowMenus`; the tab's MouseArea also takes the right button; `closeOtherTabs`, `closeTabsToRight`; the sidebar's `crowCommandRequested` goes to `crowRunCommand` |
 | `qml/Main.qml` (context menu) | Phase 4: every built-in context-menu item has `objectName: "crow:<id>"` and its text goes through `CrowMenus.label`; omanta's separators are marked `crow:|`; New Document joins the menu once (instead of being inserted/removed) and `CrowMenus.arrange` sets it aside when there are no templates; `onAboutToShow` ends with one `CrowMenus.arrange` call; `crowRunCommand`, a confirm dialog and a reload after `refresh = true` commands |
 | `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits. Phase 3: `ApplicationWindow` instead of `Window` (passes the zoomed font to controls and dialogs); Ctrl +/−/0 zoom everything; the View options −/+ say "Smaller/Larger icons"; a `CrowOverlay`; the sidebar's width comes from `Sizes.sidebarWidth`, with a `SidebarResizer` on its edge, and the header's name hides when it doesn't fit; sizes converted to size tokens |
@@ -30,14 +30,14 @@ separately and never conflict with upstream merges.
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
 | `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts, a `CrowOverlay` and the resizable sidebar, as in `Main.qml`; sizes converted to size tokens |
 | `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |
-| `qml/PreferencesDialog.qml` | An "OLED Black Backgrounds" switch under Appearance (with its caption), kept in step with hand edits; sizes converted to size tokens |
+| `qml/PreferencesDialog.qml` | An "OLED Black Backgrounds" switch under Appearance (with its caption), kept in step with hand edits; sizes converted to size tokens; `CrowPreferences` at the end, and a `crowEditorRequested` signal for its editor buttons |
 | `qml/Tab.qml` | `crowSelection()`: the selected rows' paths, folder flags and types, for menus.toml conditions |
-| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, that OLED mode blackens the backgrounds live, and that menus.toml rearranges the real context menu; starts each run at 100%, and that sidebar.toml arranges the real sidebar, including a saved search, and the sidebar editor end to end |
+| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, that OLED mode blackens the backgrounds live, and that menus.toml rearranges the real context menu; starts each run at 100%, and that sidebar.toml arranges the real sidebar, including a saved search, and the sidebar editor end to end; Preferences → Crow Files (watched folders, the editor buttons) |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
-| `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml`, `qml/SidebarResizer.qml`, `qml/CrowMenus.qml`, `qml/MenuEditorDialog.qml` and `qml/CrowSidebarEditor.qml` added to the QML file list (Sizes as a singleton) |
+| `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml`, `qml/SidebarResizer.qml`, `qml/CrowMenus.qml`, `qml/MenuEditorDialog.qml`, `qml/CrowSidebarEditor.qml` and `qml/CrowPreferences.qml` added to the QML file list (Sizes as a singleton) |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
 | `src/Application.cpp` | "Is it a folder?" when opening windows goes through `crow::pathKind` (never waits long on Drive/NAS) |
-| `src/Platform.{h,cpp}` | `crowMenus` (menus.toml, `crow::MenuLayout`); `crowSidebar` (sidebar.toml, `crow::SidebarLayout`); `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
+| `src/Platform.{h,cpp}` | `crowMenus` (menus.toml, `crow::MenuLayout`); `crowSidebar` (sidebar.toml, `crow::SidebarLayout`); `crowControl` (Preferences → Crow Files, `crow::CrowControl`); `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
 | `src/Location.cpp` | `parent()` worked out from the path text: `QDir::cdUp()` stat'ed the parent and froze the window on a dead mount (also an upstream bug) |
 | `src/DirectoryModel.{h,cpp}` | Drive/NAS folders are handed to `crow::NetworkFolder` (hooks in `beginLoad`, `armMonitor` and the two listing callbacks): polled instead of watched with inotify, shown from memory when unreachable, and listed with `NetworkFolder::listingAttributes()` (no file reads) |
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
@@ -81,6 +81,8 @@ separately and never conflict with upstream merges.
 | `crow/app/MenuLayout.*` | `~/.config/crow-files/menus.toml`: parsing (line-numbered errors, last good kept), each menu's layout, the conditions, the placeholders, running commands |
 | `crow/app/SidebarLayout.*` | `~/.config/crow-files/sidebar.toml`: parsing (line-numbered errors, last good kept), matching entries, folded sections, and `SidebarModel`, the arranged list the sidebar shows over omanta's PlacesModel; saved searches; the editor's side (`draft`, `arrange`, `save`, `SidebarConfig::render`) |
 | `qml/CrowSidebarEditor.qml` | The sidebar editor (main menu → Edit Sidebar…) |
+| `qml/CrowPreferences.qml`, `crow/app/CrowControl.*` | Preferences → Crow Files and Background Thumbnails (zoom, editors, the thumbnail service, watched folders, the bar widget) |
+| `tests/crow/tst_crowcontrol.cpp` | Watched-folder edits to locations.toml keep the owner's comments |
 | `qml/MenuEditorDialog.qml` | The menu editor: each menu as rows (show/hide, drag or Move Up/Down, Out of a submenu, Edit, Reset, Remove), a form for commands and conditions, and a live preview for sample selections |
 | `qml/CrowMenus.qml` | Arranges an omanta menu by that layout each time it opens (items set aside, never destroyed) |
 | `tests/crow/tst_menulayout.cpp` | menus.toml: layouts, conditions, placeholders, quoting, mistakes |
@@ -94,13 +96,13 @@ separately and never conflict with upstream merges.
 | `crow/thumbd/CacheRepair.*` | One-off re-save of thumbnails written before the `savePng` fix (only `Software=omanta` ones), run once by crow-thumbd |
 | `crow/thumbd/Crawler.*` | Folder walking on worker threads |
 | `crow/thumbd/Index.*` | `~/.local/share/crow-files/index.sqlite`: done / failed / retry-with-backoff, scan times |
-| `crow/thumbd/LocationsConfig.*` | `~/.config/crow-files/locations.toml` (toml++), with line-numbered errors |
+| `crow/common/LocationsConfig.*` | `~/.config/crow-files/locations.toml` (toml++), with line-numbered errors |
 | `crow/thumbd/DBusApi.*` | Session-bus interface `io.github.RobbieUK1.CrowFiles.Thumbd` |
 | `crow/omarchy-plugin/` | Omarchy bar widget for crow-thumbd (manifest, QML, English strings) |
 | `crow/packaging/crow-files-bar` | Puts the bar widget on the Omarchy bar or takes it off, backing up `shell.json` first |
 | `crow/packaging/*.in` | systemd user unit and D-Bus activation file for `crow-thumbd` |
 | `crow/tools/crow-slowfs.cpp` | Slow-storage simulator (FUSE): latency, failures, offline, hung, a read log proving partial reads, and an operation log naming the calling thread. Test tool, not installed |
-| `bin/crow-sandbox` | Runs a dev build isolated: own settings/cache, private D-Bus that starts nothing by itself |
+| `bin/crow-sandbox` | Runs a dev build isolated: own settings/cache, private D-Bus that starts nothing by itself; its own `CROW_LOCATIONS_FILE`, so it never changes the real bar |
 | `bin/crow-slow-demo` | Mounts a fake slow drive of generated pictures for hands-on testing |
 | `tests/crow/tst_locationdetector.cpp` | Location detection tests (made-up mount tables only) |
 | `tests/crow/tst_handoff.cpp` | Hand-off against a real crow-thumbd and crow-slowfs, inside `bin/crow-sandbox` |

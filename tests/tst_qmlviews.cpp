@@ -111,6 +111,7 @@ private Q_SLOTS:
     void crowMenuEditorHidesMovesAndRestores(); // crow-files
     void crowSidebarFollowsSidebarToml(); // crow-files
     void crowSidebarEditorDoneWhen(); // crow-files
+    void crowPreferencesSection(); // crow-files
     void thumbnailsFollowInPlaceEdits();
     void dragPreviewSurvivesItsOwner();
     void dragCardKeepsEveryCharacter();
@@ -2143,6 +2144,115 @@ void TestQmlViews::crowSidebarEditorDoneWhen()
 // hidden, one moved, a command added (through its form) that runs on the
 // matching files only, all saved and seen in the real menu; then each put
 // back, and omanta's menu returns.
+// crow-files: Preferences → Crow Files (phase 6 step 1). Watched folders are
+// added and removed in locations.toml (the test's own file), and the
+// editors' buttons close Preferences and open the editor.
+void TestQmlViews::crowPreferencesSection()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
+    const QString locations = qEnvironmentVariable("CROW_LOCATIONS_FILE");
+    QVERIFY(!locations.isEmpty());
+    auto cleanup = qScopeGuard([&] { QFile::remove(locations); });
+    QFile::remove(locations);
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+    const QString pics = QFileInfo(tree.writeFile("pics/a.jpg")).absolutePath();
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QObject *prefs = findDialog(window, "PreferencesDialog");
+    QObject *editor = nullptr;
+    for (QObject *child : window->findChildren<QObject *>())
+        if (child->objectName() == QLatin1String("sidebarEditor"))
+            editor = child;
+    QVERIFY(prefs && editor);
+    QVERIFY(QMetaObject::invokeMethod(prefs, "open"));
+    QTRY_VERIFY(prefs->property("opened").toBool());
+    auto *content = qobject_cast<QQuickItem *>(prefs->property("contentItem").value<QObject *>());
+    QQuickItem *section = findItem(content, "objectName", QStringLiteral("crowPreferences"));
+    QVERIFY(section);
+    QVERIFY(!findItem(section, "objectName", QStringLiteral("crowBarSwitch"))->isVisible()); // never the real bar here
+    const auto watchRows = [&] {
+        int n = 0;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+            if (item->objectName() == QLatin1String("crowWatchRow"))
+                ++n;
+            for (QQuickItem *c : item->childItems())
+                walk(c);
+        };
+        walk(section);
+        return n;
+    };
+    QCOMPARE(watchRows(), 0);
+
+    // Watch a folder: typed, then Add.
+    QQuickItem *field = findItem(section, "objectName", QStringLiteral("crowWatchField"));
+    QQuickItem *add = findItem(section, "objectName", QStringLiteral("crowAddWatch"));
+    QVERIFY(field && add);
+    field->setProperty("text", pics);
+    QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
+    QTRY_COMPARE(watchRows(), 1);
+    QCOMPARE(field->property("text").toString(), QString());
+    QFile file(locations);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray text = file.readAll();
+    file.close();
+    QVERIFY(text.contains("# Crow Files: background thumbnails")); // made from the commented template
+    QVERIFY(text.contains("[[watch]]"));
+    QQuickItem *row = findItem(section, "objectName", QStringLiteral("crowWatchRow"));
+    QCOMPARE(row->property("label").toString(), pics);
+
+    // The same folder again: refused, and said why.
+    field->setProperty("text", pics);
+    QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
+    QVERIFY(section->property("watchProblem").toString().contains(QStringLiteral("already watched")));
+    QCOMPARE(watchRows(), 1);
+
+    // Removed: the file has no watch left.
+    QVERIFY(QMetaObject::invokeMethod(findItem(row, "objectName", QStringLiteral("crowRemoveWatch")), "clicked"));
+    QTRY_COMPARE(watchRows(), 0);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(!file.readAll().contains("[[watch]]\npath"));
+    file.close();
+
+    // Pause everything: the switch writes `paused = true`.
+    QQuickItem *pause = findItem(section, "objectName", QStringLiteral("crowPauseSwitch"));
+    QVERIFY(pause);
+    pause->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(pause, "toggled"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains("\npaused = true\n"));
+    file.close();
+
+    // Edit Sidebar… closes Preferences and opens the editor.
+    QVERIFY(QMetaObject::invokeMethod(findItem(section, "objectName", QStringLiteral("crowEditSidebar")), "clicked"));
+    QTRY_VERIFY(!prefs->property("visible").toBool());
+    QTRY_VERIFY(editor->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(editor, "close"));
+}
+
 static QVariantList crowList(const QVariant &v)
 {
     if (v.userType() == qMetaTypeId<QJSValue>())

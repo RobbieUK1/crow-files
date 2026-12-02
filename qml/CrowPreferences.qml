@@ -1,0 +1,309 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Omanta.Runtime
+
+// crow-files: Preferences → Crow Files (phase 6 step 1): zoom, the sidebar's
+// width, the menu and sidebar editors, background thumbnails (crow-thumbd:
+// status, pause, check now, watched folders) and the Omarchy bar widget.
+// Placed at the end of omanta's PreferencesDialog; styled like its rows.
+Column {
+    id: root
+    objectName: "crowPreferences"
+    spacing: Sizes.px(8)
+
+    // "menus" or "sidebar": Preferences closes and the window opens it.
+    signal editorRequested(string which)
+
+    readonly property QtObject appearance: Sizes.appearance
+    readonly property QtObject control: Platform.crowControl
+    readonly property int controlWidth: Sizes.px(190)
+    property string watchProblem: ""
+
+    // Status while Preferences is open; the service is asked, never waited on.
+    Timer {
+        interval: 3000
+        repeat: true
+        triggeredOnStart: true
+        running: root.visible && root.control !== null
+        onTriggered: root.control.refresh()
+    }
+
+    component CrowRow: Rectangle {
+        default property alias content: rowLayout.data
+        property string label: ""
+        property string note: ""
+        width: parent ? parent.width : 0
+        // Grows with a note that wraps, at any zoom.
+        height: Math.max(Sizes.px(52), rowLayout.implicitHeight + Sizes.px(20))
+        radius: Colors.radius
+        color: Qt.alpha(Colors.window, 1)
+        border.color: Colors.border
+        border.width: Sizes.line
+
+        RowLayout {
+            id: rowLayout
+            anchors.fill: parent
+            anchors.leftMargin: Sizes.px(14)
+            anchors.rightMargin: Sizes.px(14)
+            spacing: Sizes.px(8)
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Sizes.px(2)
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    text: label
+                    color: Colors.text
+                    font.pixelSize: Sizes.text(13)
+                    elide: Text.ElideRight
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    visible: note !== ""
+                    text: note
+                    color: Colors.textDim
+                    font.pixelSize: Sizes.text(11)
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+    }
+
+    component CrowSwitch: Switch {
+        // omanta's Preferences switch (PreferencesDialog.qml PrefSwitch).
+        // Align the visible indicator with the dropdowns' right edge.
+        padding: 0
+        leftPadding: Sizes.px(12)
+        spacing: 0
+        implicitHeight: Sizes.px(32)
+
+        // Nautilus's switch: a pill that fills with the accent when on, a
+        // round knob that slides across. The stock indicator was two grey
+        // squares that read the same on or off on a dark palette.
+        indicator: Rectangle {
+            implicitWidth: Sizes.px(44)
+            implicitHeight: Sizes.px(24)
+            x: parent.width - width
+            y: (parent.height - height) / 2
+            radius: height / 2
+            color: parent.checked ? Colors.accent : Colors.hover
+            border.color: parent.checked ? Colors.accent : Colors.border
+            border.width: Sizes.line
+
+            Behavior on color { ColorAnimation { duration: 120 } }
+
+            Rectangle {
+                width: Sizes.px(18)
+                height: Sizes.px(18)
+                radius: Sizes.px(9)
+                y: (parent.height - height) / 2
+                x: parent.parent.checked ? parent.width - width - Sizes.px(3) : Sizes.px(3)
+                color: parent.parent.checked ? "#ffffff" : Colors.text
+
+                Behavior on x { NumberAnimation { duration: 120 } }
+            }
+        }
+    }
+
+    component Title: Text {
+        width: parent ? parent.width : 0
+        textFormat: Text.PlainText
+        color: Colors.text
+        font.pixelSize: Sizes.text(14)
+        font.bold: true
+        topPadding: Sizes.px(16)
+    }
+
+    component Caption: Text {
+        width: parent ? parent.width : 0
+        textFormat: Text.PlainText
+        color: Colors.textDim
+        font.pixelSize: Sizes.text(12)
+        wrapMode: Text.WordWrap
+        bottomPadding: Sizes.px(4)
+    }
+
+    // ---- Crow Files ------------------------------------------------------------
+
+    Title { text: qsTr("Crow Files") }
+
+    CrowRow {
+        label: qsTr("Zoom")
+        note: qsTr("Ctrl + and Ctrl − change it from any window; Ctrl 0 resets it.")
+        Slider {
+            id: zoomSlider
+            objectName: "crowZoomSlider"
+            Layout.preferredWidth: root.controlWidth - Sizes.px(60)
+            from: root.appearance ? root.appearance.minimumZoom : 50
+            to: root.appearance ? root.appearance.maximumZoom : 300
+            stepSize: 10
+            snapMode: Slider.SnapAlways
+            value: root.appearance ? root.appearance.zoomPercent : 100
+            // Applied on release: every size in the window changes with it.
+            onPressedChanged: if (!pressed && root.appearance) root.appearance.zoomPercent = Math.round(value)
+        }
+        Text {
+            textFormat: Text.PlainText
+            Layout.preferredWidth: Sizes.px(44)
+            horizontalAlignment: Text.AlignRight
+            text: Math.round(zoomSlider.value) + "%"
+            color: Colors.text
+            font.pixelSize: Sizes.text(12)
+        }
+        Button {
+            text: qsTr("Reset")
+            enabled: root.appearance && root.appearance.zoomPercent !== 100
+            onClicked: root.appearance.resetZoom()
+        }
+    }
+
+    CrowRow {
+        label: qsTr("Sidebar Width")
+        note: qsTr("Drag the sidebar's edge to change it; double-click the edge to reset.")
+        Text {
+            textFormat: Text.PlainText
+            text: root.appearance ? qsTr("%1 px").arg(root.appearance.sidebarWidth) : ""
+            color: Colors.text
+            font.pixelSize: Sizes.text(12)
+        }
+        Button {
+            text: qsTr("Reset")
+            enabled: root.appearance && root.appearance.sidebarWidth !== root.appearance.defaultSidebarWidth
+            onClicked: root.appearance.sidebarWidth = root.appearance.defaultSidebarWidth
+        }
+    }
+
+    CrowRow {
+        label: qsTr("Right-Click Menus")
+        note: qsTr("Hide, move and rename items; add your own commands.")
+        Button {
+            objectName: "crowEditMenus"
+            text: qsTr("Edit Menus…")
+            onClicked: root.editorRequested("menus")
+        }
+    }
+
+    CrowRow {
+        label: qsTr("Sidebar")
+        note: qsTr("Sections, entries, your own folders and saved searches.")
+        Button {
+            objectName: "crowEditSidebar"
+            text: qsTr("Edit Sidebar…")
+            onClicked: root.editorRequested("sidebar")
+        }
+    }
+
+    // ---- background thumbnails -----------------------------------------------
+
+    Title { text: qsTr("Background Thumbnails") }
+    Caption {
+        text: qsTr("Crow Files keeps thumbnails ready for the folders below, even when no window is open, so Google Drive and NAS folders open with their pictures already there.")
+    }
+
+    CrowRow {
+        objectName: "crowThumbStatus"
+        label: qsTr("Status")
+        note: root.control ? (root.control.serviceRunning ? root.control.summary
+                              : qsTr("Not running. To start it: systemctl --user enable --now crow-thumbd"))
+                           : ""
+        Button {
+            text: qsTr("Check Now")
+            enabled: root.control && root.control.serviceRunning && !root.control.paused
+            onClicked: root.control.scanNow()
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Look for new pictures in the watched folders now")
+            ToolTip.delay: 600
+        }
+    }
+
+    CrowRow {
+        label: qsTr("Pause Background Thumbnails")
+        note: qsTr("Thumbnails for the folders you open still appear.")
+        CrowSwitch {
+            id: pauseSwitch
+            objectName: "crowPauseSwitch"
+            checked: root.control ? root.control.paused : false
+            onToggled: root.control.setPaused(checked)
+        }
+    }
+
+    Repeater {
+        model: root.control ? root.control.watches : []
+        delegate: CrowRow {
+            required property var modelData
+            objectName: "crowWatchRow"
+            label: modelData.display
+            note: modelData.paused ? qsTr("Paused")
+                : modelData.offline ? qsTr("Offline")
+                : modelData.files >= 0
+                  ? (modelData.queued > 0 ? qsTr("%1 pictures and videos, %2 still to do").arg(modelData.files).arg(modelData.queued)
+                                          : qsTr("%1 pictures and videos").arg(modelData.files))
+                  : ""
+            Button {
+                text: modelData.paused ? qsTr("Resume") : qsTr("Pause")
+                onClicked: root.watchProblem = root.control.setWatchPaused(modelData.path, !modelData.paused)
+            }
+            Button {
+                objectName: "crowRemoveWatch"
+                text: qsTr("Remove")
+                onClicked: root.watchProblem = root.control.removeWatch(modelData.path)
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Stop keeping this folder's thumbnails ready (nothing is deleted)")
+                ToolTip.delay: 600
+            }
+        }
+    }
+
+    CrowRow {
+        label: qsTr("Watch a Folder")
+        TextField {
+            id: watchField
+            objectName: "crowWatchField"
+            Layout.preferredWidth: root.controlWidth
+            placeholderText: "~/GoogleDrive/Photos"
+            onAccepted: addWatch.clicked()
+        }
+        Button {
+            id: addWatch
+            objectName: "crowAddWatch"
+            text: qsTr("Add")
+            enabled: watchField.text.trim() !== ""
+            onClicked: {
+                root.watchProblem = root.control.addWatch(watchField.text);
+                if (root.watchProblem === "")
+                    watchField.text = "";
+            }
+        }
+    }
+    Caption {
+        visible: text !== ""
+        color: Colors.error
+        text: root.watchProblem
+    }
+    Caption {
+        text: root.control ? qsTr("Saved in %1.").arg(root.control.locationsPath) : ""
+    }
+
+    // ---- the bar ---------------------------------------------------------------
+
+    CrowRow {
+        visible: root.control && root.control.barAvailable
+        label: qsTr("Show on the Omarchy Bar")
+        note: qsTr("A small widget with the thumbnail progress. Your bar settings are backed up first.")
+        CrowSwitch {
+            objectName: "crowBarSwitch"
+            checked: root.control ? root.control.barWidget : false
+            enabled: root.control && !root.control.barBusy
+            onToggled: root.control.setBarWidget(checked)
+        }
+    }
+    Caption {
+        visible: text !== ""
+        color: Colors.error
+        text: root.control && root.control.problem !== "" && root.control.problem !== root.watchProblem
+              ? root.control.problem : ""
+    }
+}
