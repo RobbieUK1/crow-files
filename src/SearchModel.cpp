@@ -296,6 +296,10 @@ bool SearchModel::acceptsEntry(const FileEntry &entry) const
             since = now.addDays(-365);
         if (stamp < since)
             return false;
+        // crow-files: a date after today is a wrong date (a camera with its
+        // clock unset, say), not a recent file: it never counts as recent.
+        if (stamp >= QDateTime(QDate::currentDate().addDays(1), QTime(0, 0)))
+            return false;
     }
 
     return true;

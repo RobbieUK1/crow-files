@@ -1860,6 +1860,12 @@ void TestQmlViews::crowSidebarFollowsSidebarToml()
     tree.writeFile("album/new.jpg");
     tree.writeFile("album/sub/deeper.png");
     tree.writeFile("album/notes.txt");
+    const QString future = tree.writeFile("album/future.jpg");
+    {
+        QFile f(future);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(400), QFileDevice::FileModificationTime));
+    }
     const QString old = tree.writeFile("album/old.jpg");
     {
         QFile f(old);
@@ -1888,13 +1894,27 @@ void TestQmlViews::crowSidebarFollowsSidebarToml()
     QTRY_VERIFY(!tab->property("searching").toBool());
     QVERIFY(!findFileRow(tabItem, tree.filePath("album/notes.txt")));
     QVERIFY(!findFileRow(tabItem, old));
+    QVERIFY(!findFileRow(tabItem, future)); // a date after today is a wrong date
     // The row isn't highlighted as the folder, and closing the search goes
     // back to the plain folder, following Preferences again.
     QVERIFY(!row(QStringLiteral("Recent pics"))->property("current").toBool());
     QCOMPARE(tab->property("crowSearchRecursion").toString(), QStringLiteral("always"));
-    QVERIFY(QMetaObject::invokeMethod(window, "closeSearch"));
+    // Escape closes it, as the keyboard is in the search field.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!window->property("searchOpen").toBool());
+    QCOMPARE(tab->property("searchQuery").toString(), QString());
     QCOMPARE(tab->property("crowSearchRecursion").toString(), QString());
     QTRY_VERIFY(findFileRow(tabItem, tree.filePath("album/notes.txt")));
+    // So does the bar's close button.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(row(QStringLiteral("Recent pics"))));
+    QTRY_VERIFY(window->property("searchOpen").toBool());
+    QTRY_COMPARE(tab->property("searchQuery").toString(), QStringLiteral("*"));
+    QQuickItem *closeButton = findItem(window->contentItem(), "objectName", QStringLiteral("crowCloseSearch"));
+    QVERIFY(closeButton);
+    QTRY_VERIFY(closeButton->isVisible());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(closeButton));
+    QTRY_VERIFY(!window->property("searchOpen").toBool());
+    QCOMPARE(tab->property("searchQuery").toString(), QString());
 
     // Emptying the file puts omanta's sidebar back, live.
     {

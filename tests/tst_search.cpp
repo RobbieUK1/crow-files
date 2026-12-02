@@ -206,6 +206,8 @@ void TestSearch::dateRangeIsASinceWindow()
     seedAt(QStringLiteral("fresh.txt"), now.addDays(-1));
     seedAt(QStringLiteral("stale.txt"), now.addDays(-90));
     seedAt(QStringLiteral("ancient.txt"), now.addDays(-500));
+    // crow-files: a date after today is a wrong date, never "recent".
+    seedAt(QStringLiteral("future.txt"), now.addDays(400));
 
     SearchModel model;
     model.setRootLocation(dir.path());
@@ -219,7 +221,7 @@ void TestSearch::dateRangeIsASinceWindow()
     QTRY_VERIFY_WITH_TIMEOUT(!model.searching() && model.count() == 2, 10000);
 
     model.setDateRange(QStringLiteral("any"));
-    QTRY_VERIFY_WITH_TIMEOUT(!model.searching() && model.count() == 3, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!model.searching() && model.count() == 4, 10000); // crow-files: with future.txt
 }
 
 void TestSearch::dateFilterRejectsMissingTimestamps()

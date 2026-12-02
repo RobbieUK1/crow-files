@@ -120,8 +120,7 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         currentTab.searchTypeFilter = search.type || "any";
         currentTab.crowSearchRecursion = search.subfolders === false ? "never" : "always";
         currentTab.searchQuery = search.text || "*";
-        searchOpen = true;
-        returnFocusToView();
+        openSearch(); // the keyboard in the field, as Ctrl+F: Escape closes
     }
 
     function closeSearch() {
@@ -573,6 +572,29 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                                     }
                                 }
                             }
+                        }
+
+                        // crow-files: a visible way to close the search (Escape
+                        // only works while the field has the keyboard).
+                        Text {
+                            objectName: "crowCloseSearch"
+                            textFormat: Text.PlainText
+                            text: "✕"
+                            color: closeSearchMouse.containsMouse ? Colors.text : Colors.textDim
+                            font.pixelSize: Sizes.text(13)
+
+                            MouseArea {
+                                id: closeSearchMouse
+                                anchors.fill: parent
+                                anchors.margins: Sizes.px(-6)
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.closeSearch()
+                            }
+
+                            ToolTip.visible: closeSearchMouse.containsMouse
+                            ToolTip.text: qsTr("Close search (Escape)")
+                            ToolTip.delay: 600
                         }
                     }
                 }
