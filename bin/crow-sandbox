@@ -33,6 +33,7 @@ XML
 export XDG_CONFIG_HOME="$SANDBOX/config" XDG_DATA_HOME="$SANDBOX/data" XDG_CACHE_HOME="$SANDBOX/cache"
 # crow-files: the sandbox never changes the real Omarchy bar (CrowControl turns it off).
 export CROW_LOCATIONS_FILE="$SANDBOX/config/crow-files/locations.toml"
+export CROW_BACKUP_DIR="$SANDBOX/backups" # settings exports, never the real Documents
 export GIO_USE_VFS=local GIO_USE_VOLUME_MONITOR=unix
 # No desktop portal for apps under test: they fall back to their own dialogs.
 export GTK_USE_PORTAL=0 QT_NO_XDG_DESKTOP_PORTAL=1

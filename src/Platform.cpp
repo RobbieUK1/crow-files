@@ -6,6 +6,7 @@
 #include "MenuLayout.h" // crow-files
 #include "SidebarLayout.h" // crow-files
 #include "CrowControl.h" // crow-files
+#include "SettingsBackup.h" // crow-files
 #include "Applications.h"
 #include "ArchiveEngine.h"
 #include "Location.h"
@@ -49,6 +50,12 @@ QObject *Platform::crowSidebar() const
 QObject *Platform::crowControl() const
 {
     return &crow::CrowControl::instance();
+}
+
+// crow-files
+QObject *Platform::crowBackup() const
+{
+    return &crow::SettingsBackup::instance();
 }
 
 // crow-files

@@ -196,6 +196,116 @@ Column {
         }
     }
 
+    // ---- all settings as one file -------------------------------------------
+
+    readonly property QtObject backup: Platform.crowBackup
+    property string backupMessage: ""
+    property bool backupFailed: false
+    property bool importing: false
+
+    Connections {
+        target: root.backup
+        function onFinished(ok, message) {
+            root.backupFailed = !ok;
+            root.backupMessage = message;
+            if (ok)
+                root.importing = false;
+        }
+        function onFound(path) {
+            importField.text = path !== "" ? path : "~/";
+            if (path === "")
+                root.backupMessage = qsTr("No “Crow Files settings” file found in Documents or Downloads: type where it is.");
+        }
+    }
+
+    CrowRow {
+        label: qsTr("All Settings")
+        note: qsTr("Every Crow Files setting in one file: to keep, or to set up another computer the same way.")
+        Button {
+            objectName: "crowExport"
+            text: qsTr("Export")
+            enabled: root.backup && !root.backup.busy
+            onClicked: {
+                root.importing = false;
+                root.backupMessage = "";
+                root.backup.exportTo(root.backup.suggestedExportPath());
+            }
+        }
+        Button {
+            objectName: "crowImport"
+            text: qsTr("Import…")
+            enabled: root.backup && !root.backup.busy && !root.importing
+            onClicked: {
+                root.backupMessage = "";
+                importField.text = "";
+                root.importing = true;
+                root.backup.findLatest();
+            }
+        }
+    }
+
+    // Stacked: a path is long, and the dialog narrow.
+    Rectangle {
+        visible: root.importing
+        width: parent ? parent.width : 0
+        height: importColumn.implicitHeight + Sizes.px(24)
+        radius: Colors.radius
+        color: Qt.alpha(Colors.window, 1)
+        border.color: Colors.border
+        border.width: Sizes.line
+
+        ColumnLayout {
+            id: importColumn
+            anchors.fill: parent
+            anchors.margins: Sizes.px(12)
+            anchors.leftMargin: Sizes.px(14)
+            anchors.rightMargin: Sizes.px(14)
+            spacing: Sizes.px(8)
+
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: qsTr("Import From")
+                color: Colors.text
+                font.pixelSize: Sizes.text(13)
+            }
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: qsTr("Replaces your settings with the file's. The ones replaced are kept, with “.before-import” added to their names.")
+                color: Colors.textDim
+                font.pixelSize: Sizes.text(11)
+                wrapMode: Text.WordWrap
+            }
+            TextField {
+                id: importField
+                objectName: "crowImportField"
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Sizes.px(8)
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Cancel")
+                    onClicked: { root.importing = false; root.backupMessage = ""; }
+                }
+                Button {
+                    objectName: "crowImportGo"
+                    text: qsTr("Replace My Settings")
+                    enabled: importField.text.trim() !== "" && importField.text.trim() !== "~/" && root.backup && !root.backup.busy
+                    onClicked: root.backup.importFrom(importField.text)
+                }
+            }
+        }
+    }
+    Caption {
+        objectName: "crowBackupMessage"
+        visible: text !== ""
+        color: root.backupFailed ? Colors.error : Colors.textDim
+        text: root.backupMessage
+    }
+
     // ---- background thumbnails -----------------------------------------------
 
     Title { text: qsTr("Background Thumbnails") }
@@ -263,18 +373,19 @@ Column {
             id: watchField
             objectName: "crowWatchField"
             Layout.preferredWidth: root.controlWidth
-            placeholderText: "~/GoogleDrive/Photos"
+            // Starts with ~/ (owner, 2026-12-02): ~ is hard to find on some keyboards.
+            text: "~/"
             onAccepted: addWatch.clicked()
         }
         Button {
             id: addWatch
             objectName: "crowAddWatch"
             text: qsTr("Add")
-            enabled: watchField.text.trim() !== ""
+            enabled: watchField.text.trim() !== "" && watchField.text.trim() !== "~/"
             onClicked: {
                 root.watchProblem = root.control.addWatch(watchField.text);
                 if (root.watchProblem === "")
-                    watchField.text = "";
+                    watchField.text = "~/";
             }
         }
     }

@@ -119,6 +119,8 @@ endif()
 add_library(crow_app STATIC
     app/CrowControl.cpp
     app/CrowControl.h
+    app/SettingsBackup.cpp
+    app/SettingsBackup.h
     app/Appearance.cpp
     app/Appearance.h
     app/AppHealth.cpp
@@ -155,6 +157,9 @@ if(OMANTA_BUILD_TESTS)
     crow_test(tst_menulayout)
     target_link_libraries(tst_menulayout PRIVATE crow_app)
     set_target_properties(tst_menulayout PROPERTIES AUTOMOC ON)
+    crow_test(tst_settingsbackup)
+    target_link_libraries(tst_settingsbackup PRIVATE crow_app)
+    set_target_properties(tst_settingsbackup PROPERTIES AUTOMOC ON)
     crow_test(tst_crowcontrol)
     target_link_libraries(tst_crowcontrol PRIVATE crow_app)
     set_target_properties(tst_crowcontrol PROPERTIES AUTOMOC ON)
@@ -242,7 +247,8 @@ if(OMANTA_BUILD_TESTS)
                      "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml"
                      "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
                      "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml"
-                     "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml")
+                     "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml"
+                     "CROW_BACKUP_DIR=${CMAKE_BINARY_DIR}/test-settings/${_t}-backups")
     endforeach()
     get_property(_crow_tests DIRECTORY PROPERTY TESTS)
     foreach(_t IN LISTS _crow_tests)
@@ -250,6 +256,7 @@ if(OMANTA_BUILD_TESTS)
                      "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml"
                      "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
                      "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml"
-                     "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml")
+                     "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml"
+                     "CROW_BACKUP_DIR=${CMAKE_BINARY_DIR}/test-settings/${_t}-backups")
     endforeach()
 endif()

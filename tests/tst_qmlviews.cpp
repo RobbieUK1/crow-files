@@ -2207,14 +2207,16 @@ void TestQmlViews::crowPreferencesSection()
     };
     QCOMPARE(watchRows(), 0);
 
-    // Watch a folder: typed, then Add.
+    // Watch a folder: typed after the ~/ already there, then Add.
     QQuickItem *field = findItem(section, "objectName", QStringLiteral("crowWatchField"));
     QQuickItem *add = findItem(section, "objectName", QStringLiteral("crowAddWatch"));
     QVERIFY(field && add);
+    QCOMPARE(field->property("text").toString(), QStringLiteral("~/"));
+    QVERIFY(!add->isEnabled());
     field->setProperty("text", pics);
     QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
     QTRY_COMPARE(watchRows(), 1);
-    QCOMPARE(field->property("text").toString(), QString());
+    QCOMPARE(field->property("text").toString(), QStringLiteral("~/")); // ready for the next one
     QFile file(locations);
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QByteArray text = file.readAll();
@@ -2245,6 +2247,32 @@ void TestQmlViews::crowPreferencesSection()
     QVERIFY(file.open(QIODevice::ReadOnly));
     QVERIFY(file.readAll().contains("\npaused = true\n"));
     file.close();
+
+    // All settings: Export writes one file to the test's own folder; Import
+    // offers it, and puts back what changed since.
+    const QString backups = qEnvironmentVariable("CROW_BACKUP_DIR");
+    QVERIFY(!backups.isEmpty());
+    QDir(backups).removeRecursively();
+    auto cleanBackups = qScopeGuard([&] { QDir(backups).removeRecursively(); });
+    QVERIFY(QMetaObject::invokeMethod(findItem(section, "objectName", QStringLiteral("crowExport")), "clicked"));
+    QQuickItem *message = findItem(section, "objectName", QStringLiteral("crowBackupMessage"));
+    QTRY_VERIFY(message->property("text").toString().startsWith(QStringLiteral("Saved to ")));
+    const QStringList exported = QDir(backups).entryList({ QStringLiteral("Crow Files settings *.json") });
+    QCOMPARE(exported.size(), 1);
+    QFile locationsFile(locations);
+    QVERIFY(locationsFile.open(QIODevice::WriteOnly | QIODevice::Append));
+    locationsFile.write("\n[[watch]]\npath = \"/srv/added-later\"\n");
+    locationsFile.close();
+    QVERIFY(QMetaObject::invokeMethod(findItem(section, "objectName", QStringLiteral("crowImport")), "clicked"));
+    QQuickItem *importField = findItem(section, "objectName", QStringLiteral("crowImportField"));
+    QTRY_COMPARE(importField->property("text").toString(), QDir(backups).filePath(exported.first()));
+    QVERIFY(QMetaObject::invokeMethod(findItem(section, "objectName", QStringLiteral("crowImportGo")), "clicked"));
+    QTRY_VERIFY(message->property("text").toString().startsWith(QStringLiteral("Imported ")));
+    QVERIFY(locationsFile.open(QIODevice::ReadOnly));
+    QVERIFY(!locationsFile.readAll().contains("added-later"));
+    locationsFile.close();
+    QVERIFY(QFile::exists(locations + QStringLiteral(".before-import")));
+    QFile::remove(locations + QStringLiteral(".before-import"));
 
     // Edit Sidebar… closes Preferences and opens the editor.
     QVERIFY(QMetaObject::invokeMethod(findItem(section, "objectName", QStringLiteral("crowEditSidebar")), "clicked"));

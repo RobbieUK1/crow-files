@@ -24,6 +24,8 @@ class Platform : public QObject
     Q_PROPERTY(QObject *crowSidebar READ crowSidebar CONSTANT)
     // crow-files: Preferences → Crow Files (crow/app/CrowControl.h).
     Q_PROPERTY(QObject *crowControl READ crowControl CONSTANT)
+    // crow-files: export/import of all settings (crow/app/SettingsBackup.h).
+    Q_PROPERTY(QObject *crowBackup READ crowBackup CONSTANT)
 
 public:
     explicit Platform(QObject *parent = nullptr);
@@ -33,6 +35,7 @@ public:
     QObject *crowMenus() const; // crow-files
     QObject *crowSidebar() const; // crow-files
     QObject *crowControl() const; // crow-files
+    QObject *crowBackup() const; // crow-files
 
     Q_INVOKABLE QString homePath() const;
     Q_INVOKABLE QString parentPath(const QString &path) const;
