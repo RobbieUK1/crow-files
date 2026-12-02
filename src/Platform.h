@@ -20,6 +20,8 @@ class Platform : public QObject
     Q_PROPERTY(QObject *crowAppearance READ crowAppearance CONSTANT)
     // crow-files: menus.toml (crow/app/MenuLayout.h).
     Q_PROPERTY(QObject *crowMenus READ crowMenus CONSTANT)
+    // crow-files: sidebar.toml (crow/app/SidebarLayout.h).
+    Q_PROPERTY(QObject *crowSidebar READ crowSidebar CONSTANT)
 
 public:
     explicit Platform(QObject *parent = nullptr);
@@ -27,6 +29,7 @@ public:
     Q_INVOKABLE QVariantMap crowStatus(const QString &location) const; // crow-files
     QObject *crowAppearance() const; // crow-files
     QObject *crowMenus() const; // crow-files
+    QObject *crowSidebar() const; // crow-files
 
     Q_INVOKABLE QString homePath() const;
     Q_INVOKABLE QString parentPath(const QString &path) const;

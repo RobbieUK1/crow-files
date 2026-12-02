@@ -133,6 +133,8 @@ add_library(crow_app STATIC
     app/NetworkTransfer.h
     app/QuickStat.cpp
     app/QuickStat.h
+    app/SidebarLayout.cpp
+    app/SidebarLayout.h
     app/SidebarStatus.cpp
     app/SidebarStatus.h
     app/StallWatch.cpp
@@ -149,6 +151,9 @@ if(OMANTA_BUILD_TESTS)
     crow_test(tst_menulayout)
     target_link_libraries(tst_menulayout PRIVATE crow_app)
     set_target_properties(tst_menulayout PROPERTIES AUTOMOC ON)
+    crow_test(tst_sidebarlayout)
+    target_link_libraries(tst_sidebarlayout PRIVATE crow_app)
+    set_target_properties(tst_sidebarlayout PROPERTIES AUTOMOC ON)
     set_tests_properties(tst_appearance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 # omanta's own tests compile the hooked files too (src/DirectoryModel.cpp,
@@ -227,12 +232,14 @@ if(OMANTA_BUILD_TESTS)
     foreach(_t IN LISTS _omanta_tests)
         set_property(TEST ${_t} DIRECTORY ${CMAKE_SOURCE_DIR}/tests APPEND PROPERTY ENVIRONMENT
                      "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml"
-                     "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml")
+                     "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
+                     "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml")
     endforeach()
     get_property(_crow_tests DIRECTORY PROPERTY TESTS)
     foreach(_t IN LISTS _crow_tests)
         set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
                      "CROW_SETTINGS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}.toml"
-                     "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml")
+                     "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
+                     "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml")
     endforeach()
 endif()

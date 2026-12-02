@@ -224,6 +224,7 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
 - **Indicators:** reachability and cache progress (see slow storage above).
 - **Sizing:** width, text size and icon size set separately, on top of zoom. (Width: built early, in phase 3 — drag the edge. Separate text and icon sizes are open again here, since phase 3's fine-tuning was dropped.)
 - GTK bookmarks keep syncing, so bookmarks still work in other apps.
+- *Built (phase 5 step 1, 2026-12-02):* `~/.config/crow-files/sidebar.toml` (a commented example is written on first run). `[[section]]` lists sections in order (built-in: `places`, `bookmarks`, `devices`; others are new), each with `name` and `hidden`; built-ins left out follow in omanta's order. `[[entry]]` with `match` changes an entry (by id `home`/`recent`/`starred`/`network`/`trash`, by folder, or by name): `name`, `icon`, `section`, `hidden`, `pinned`; with `path` it adds a folder. **Decision — headers:** omanta's hairlines stay unless a section has a `name` (or `headers = true`); a header folds its section when clicked, and the folded sections are remembered in `~/.local/share/crow-files/sidebar-folded`, not in sidebar.toml. **Decision — order:** pinned entries come first in their section, in the file's order; the rest keep omanta's order, then the owner's own folders. **Decision — omanta's model is untouched:** `crow::SidebarModel` sits between PlacesModel and the view; rows keep their PlacesModel row for mounting, ejecting and bookmark reordering, and a source move stays a move (so a held bookmark keeps its delegate). Moved bookmarks still write to the GTK file. Hand edits reload live; a mistake keeps the last good sidebar and says which line. Checks: `tests/crow/tst_sidebarlayout.cpp`, `tst_qmlviews` (`crowSidebarFollowsSidebarToml`).
 
 ## Configuration files
 
@@ -234,6 +235,7 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
 | `~/.config/crow-files/settings.toml` | Zoom, sidebar width, OLED mode | Fork |
 | `~/.config/crow-files/menus.toml` | Menu layout, built-in item changes, extra conditions | Fork |
 | `~/.config/crow-files/sidebar.toml` | Sections, entries, order, icons, hidden items, custom entries | Fork |
+| `~/.local/share/crow-files/sidebar-folded` | Which sidebar sections are folded | Fork (not user-edited) |
 | `~/.config/crow-files/locations.toml` | Thumbnail policies, watched folders, poll intervals | Fork |
 | `~/.local/share/crow-files/index.sqlite` | Thumbnail queue and scan state | Fork (not user-edited) |
 
@@ -280,6 +282,7 @@ Each phase ends in something usable. Don't start a phase until the previous one'
 4. **Context menus** (about 3–4 weeks)
    - `menus.toml`, built-in item control, the new conditions, the extra menus, the editor.
    - Done when: every built-in item can be hidden, moved and restored, and a custom action runs correctly on a filtered selection.
+   - *Passed 2026-12-02:* the owner installed r69 and confirmed the right-click menus (hover fixed), the editor, and adding a custom command ("Open Terminal Here").
 5. **Sidebar** (about 2–3 weeks)
    - `sidebar.toml`, section and entry editing, custom entries, sizing.
    - Done when: every section and entry can be renamed, moved, hidden and restored, and a filtered-view entry works.

@@ -31,18 +31,18 @@ separately and never conflict with upstream merges.
 | `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |
 | `qml/PreferencesDialog.qml` | An "OLED Black Backgrounds" switch under Appearance (with its caption), kept in step with hand edits; sizes converted to size tokens |
 | `qml/Tab.qml` | `crowSelection()`: the selected rows' paths, folder flags and types, for menus.toml conditions |
-| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, that OLED mode blackens the backgrounds live, and that menus.toml rearranges the real context menu; starts each run at 100% |
+| `tests/tst_qmlviews.cpp` | The icon-size steps go through the tab's `zoomIn`/`zoomOut` (Ctrl +/− now zoom everything), plus checks that Ctrl +/−/0 scale text, icons and rows, that the sidebar's edge drags, that OLED mode blackens the backgrounds live, and that menus.toml rearranges the real context menu; starts each run at 100%, and that sidebar.toml arranges the real sidebar |
 | `.gitignore` | Ignores makepkg output in `packaging/` |
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml`, `qml/SidebarResizer.qml`, `qml/CrowMenus.qml` and `qml/MenuEditorDialog.qml` added to the QML file list (Sizes as a singleton) |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
 | `src/Application.cpp` | "Is it a folder?" when opening windows goes through `crow::pathKind` (never waits long on Drive/NAS) |
-| `src/Platform.{h,cpp}` | `crowMenus` (menus.toml, `crow::MenuLayout`); `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
+| `src/Platform.{h,cpp}` | `crowMenus` (menus.toml, `crow::MenuLayout`); `crowSidebar` (sidebar.toml, `crow::SidebarLayout`); `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`) |
 | `src/Location.cpp` | `parent()` worked out from the path text: `QDir::cdUp()` stat'ed the parent and froze the window on a dead mount (also an upstream bug) |
 | `src/DirectoryModel.{h,cpp}` | Drive/NAS folders are handed to `crow::NetworkFolder` (hooks in `beginLoad`, `armMonitor` and the two listing callbacks): polled instead of watched with inotify, shown from memory when unreachable, and listed with `NetworkFolder::listingAttributes()` (no file reads) |
 | `src/FileEntry.cpp` | `fromInfo` falls back to the name-based type (`standard::fast-content-type`) and builds the icon from it when no icon was asked for: Drive/NAS listings ask for neither, as GIO reads into every `.png` to answer them |
 | `src/FileOperationWorker.cpp` | File copies go through `crow::withRetry` (Drive/NAS: retried after a dropped connection); `copyStaged` reports temporary folders it couldn't remove, which are removed afterwards |
 | `src/FileOperations.{h,cpp}` | A `crow::TransferPace` words slow or stalled Drive/NAS copies on the progress line |
-| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button; sizes converted to size tokens. Phase 4 step 2: the row menu's items have `crow:<id>` names and `CrowMenus.label` texts, the menu is arranged by `CrowMenus` on open (objectName `sidebarRowMenu`), and a `crowCommandRequested` signal hands the owner's commands to the window |
+| `qml/Sidebar.qml` | One `crowBadge` text per row (reachability / progress, with a tooltip) between the name and the eject button; sizes converted to size tokens. Phase 4 step 2: the row menu's items have `crow:<id>` names and `CrowMenus.label` texts, the menu is arranged by `CrowMenus` on open (objectName `sidebarRowMenu`), and a `crowCommandRequested` signal hands the owner's commands to the window. Phase 5 step 1: the list shows `Platform.crowSidebar.model(places)` (sidebar.toml) instead of `places`; sections come from its `group` role, with a header that folds a named section; `mount`, `eject` and `moveBookmark` take the row's `sourceRow`; rows hide while folded |
 | `src/ThumbnailProvider.{h,cpp}` | New `ThumbnailCache::savePng`, used by `store` and `markFailed`: thumbnail text saved as plain tEXt and written atomically. Qt compressed long URIs into zTXt, which GLib ignores, so GNOME Files rejected those thumbnails. An upstream bug too. Also a `setCrowHook` hook in `ThumbnailProvider`, which hands Drive/NAS requests to `crow/app/ThumbHandoff` |
 
 ## Files added by the fork
@@ -73,9 +73,11 @@ separately and never conflict with upstream merges.
 | `qml/Sizes.qml` | The size tokens: `Sizes.text(n)`, `Sizes.px(n)`, `Sizes.body`, `Sizes.line`, `Sizes.fit(n, room)` |
 | `qml/SidebarResizer.qml` | The sidebar's draggable right edge (double-click: the usual width) |
 | `crow/app/MenuLayout.*` | `~/.config/crow-files/menus.toml`: parsing (line-numbered errors, last good kept), each menu's layout, the conditions, the placeholders, running commands |
+| `crow/app/SidebarLayout.*` | `~/.config/crow-files/sidebar.toml`: parsing (line-numbered errors, last good kept), matching entries, folded sections, and `SidebarModel`, the arranged list the sidebar shows over omanta's PlacesModel |
 | `qml/MenuEditorDialog.qml` | The menu editor: each menu as rows (show/hide, drag or Move Up/Down, Out of a submenu, Edit, Reset, Remove), a form for commands and conditions, and a live preview for sample selections |
 | `qml/CrowMenus.qml` | Arranges an omanta menu by that layout each time it opens (items set aside, never destroyed) |
 | `tests/crow/tst_menulayout.cpp` | menus.toml: layouts, conditions, placeholders, quoting, mistakes |
+| `tests/crow/tst_sidebarlayout.cpp` | sidebar.toml: parsing, matching, arranging, folding, moves kept as moves |
 | `qml/CrowOverlay.qml` | Over each window: Ctrl + scroll zoom, the brief zoom percentage, the settings.toml / menus.toml notice |
 | `tests/crow/tst_appearance.cpp` | settings.toml: parsing, steps and limits, saving, live hand edits, mistakes |
 | `crow/app/AppHealth.*` | The window's shared `LocationHealth` |

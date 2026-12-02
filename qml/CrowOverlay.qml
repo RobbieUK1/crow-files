@@ -77,11 +77,13 @@ Item {
 
     Rectangle {
         objectName: "crowSettingsProblem"
-        visible: text !== "" // settings.toml or menus.toml
+        visible: text !== "" // settings.toml, menus.toml or sidebar.toml
         readonly property string text: overlay.appearance && overlay.appearance.problem !== ""
                                        ? overlay.appearance.problem
                                        : Platform.crowMenus && Platform.crowMenus.problem !== ""
-                                         ? Platform.crowMenus.problem : ""
+                                         ? Platform.crowMenus.problem
+                                       : Platform.crowSidebar && Platform.crowSidebar.problem !== ""
+                                         ? Platform.crowSidebar.problem : ""
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

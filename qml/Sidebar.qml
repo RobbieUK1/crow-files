@@ -72,6 +72,11 @@ Rectangle {
         mounter: root.mounter
     }
 
+    // crow-files: what the sidebar shows is places as sidebar.toml arranges
+    // it (crow/app/SidebarLayout.h). Rows keep their PlacesModel row as
+    // `sourceRow`, which mount, eject and reordering use.
+    readonly property var shown: Platform.crowSidebar.model(places)
+
     // Model count published for the UI verification script.
     readonly property int placesCount: places.count
     // Whether the New Bookmark row is up — for the same scripts.
@@ -155,27 +160,58 @@ Rectangle {
         anchors.leftMargin: Sizes.px(6)
         anchors.rightMargin: Sizes.px(6)
         clip: true
-        model: places
+        model: root.shown // crow-files
         boundsBehavior: Flickable.StopAtBounds
         // A held bookmark's drag must not turn into a flick.
         interactive: !root.reorderMode
 
         // Nautilus draws no section headers — just a hairline between the
         // fixed places, the bookmarks and the devices. Same here.
-        section.property: "section"
+        // crow-files: sections are sidebar.toml's (`group`); a named one gets
+        // a header that folds it away when clicked.
+        section.property: "group"
         section.delegate: Item {
-            required property string section
+            id: sectionHead
 
+            required property string section
+            readonly property var info: root.shown.revision >= 0 ? root.shown.sectionInfo(section) : ({})
+
+            objectName: "crowSectionHeader"
             width: list.width
-            height: section === "Places" ? Sizes.px(4) : Sizes.px(15)
+            height: info.header ? Sizes.px(26) : info.first ? Sizes.px(4) : Sizes.px(15)
 
             Rectangle {
-                visible: parent.section !== "Places"
+                visible: !sectionHead.info.header && !sectionHead.info.first
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
                 width: list.width - Sizes.px(16)
                 height: Sizes.px(1)
                 color: Colors.border
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                visible: sectionHead.info.header === true
+                anchors.left: parent.left
+                anchors.leftMargin: Sizes.px(8)
+                anchors.right: parent.right
+                anchors.rightMargin: Sizes.px(8)
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: Sizes.px(4)
+                text: (sectionHead.info.folded ? "▸ " : "▾ ") + (sectionHead.info.title || "")
+                color: headMouse.containsMouse ? Colors.text : Colors.textDim
+                font.pixelSize: Sizes.text(11)
+                font.bold: true
+                elide: Text.ElideRight
+            }
+
+            MouseArea {
+                id: headMouse
+                anchors.fill: parent
+                enabled: sectionHead.info.header === true
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.shown.toggleFolded(sectionHead.section)
             }
         }
 
@@ -200,6 +236,9 @@ Rectangle {
             required property bool mountable
             required property bool ejectable
             required property bool placeholder
+            // crow-files: from sidebar.toml (see `shown`)
+            required property int sourceRow
+            required property bool folded
 
             // The placeholder sits in the Bookmarks section but has no line
             // in the file, so it is never reordered.
@@ -222,7 +261,7 @@ Rectangle {
             // ListView places its delegates at x 0 and ignores a delegate's
             // own x, so the 6px inset on each side lives on the view instead.
             width: list.width
-            visible: !(root.picker && location === "trash:///")
+            visible: !(root.picker && location === "trash:///") && !folded
             height: visible ? Sizes.px(30) : 0
             // Only the bookmarks are live while reordering.
             opacity: root.reorderMode && !bookmark ? 0.4 : 1
@@ -274,7 +313,7 @@ Rectangle {
                 enabled: row.bookmark && root.reorderMode
                 onEntered: drag => {
                     if (drag.source !== row)
-                        places.moveBookmark(drag.source.index, row.index);
+                        places.moveBookmark(drag.source.sourceRow, row.sourceRow);
                 }
             }
 
@@ -408,7 +447,7 @@ Rectangle {
                         anchors.fill: parent
                         anchors.margins: Sizes.px(-6)
                         hoverEnabled: true
-                        onClicked: places.eject(row.index)
+                        onClicked: places.eject(row.sourceRow)
                     }
                 }
             }
@@ -470,7 +509,7 @@ Rectangle {
                     } else if (row.location !== "") {
                         root.navigateRequested(row.location);
                     } else if (row.mountable) {
-                        places.mount(row.index);
+                        places.mount(row.sourceRow);
                     }
                 }
             }

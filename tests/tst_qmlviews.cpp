@@ -109,6 +109,7 @@ private Q_SLOTS:
     void crowMenusRearrangeTheContextMenu(); // crow-files
     void crowMenusArrangeTheSidebarAndTabMenus(); // crow-files
     void crowMenuEditorHidesMovesAndRestores(); // crow-files
+    void crowSidebarFollowsSidebarToml(); // crow-files
     void thumbnailsFollowInPlaceEdits();
     void dragPreviewSurvivesItsOwner();
     void dragCardKeepsEveryCharacter();
@@ -1757,6 +1758,111 @@ void TestQmlViews::crowMenusArrangeTheSidebarAndTabMenus()
     QCOMPARE(shown(rowMenu).first, QStringList { QStringLiteral("Open in New Tab") });
     QVERIFY(QMetaObject::invokeMethod(rowMenu, "close"));
     QTRY_VERIFY(!rowMenu->property("visible").toBool());
+}
+
+// crow-files: sidebar.toml (phase 5 step 1) in the real sidebar: an entry
+// renamed, one hidden, a folder of the owner's in a new section whose header
+// folds it away, and a click on that folder opening it.
+void TestQmlViews::crowSidebarFollowsSidebarToml()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
+    const QString sidebarFile = qEnvironmentVariable("CROW_SIDEBAR_FILE");
+    QVERIFY(!sidebarFile.isEmpty());
+    auto cleanup = qScopeGuard([&] {
+        QFile::remove(sidebarFile);
+        QFile::remove(sidebarFile + QStringLiteral(".folded"));
+    });
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+    const QString album = QFileInfo(tree.writeFile("album/a.txt")).absolutePath();
+    {
+        QFile f(sidebarFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[[section]]\nid = \"cloud\"\nname = \"Cloud\"\n\n"
+                "[[entry]]\nmatch = \"trash\"\nname = \"Bin\"\n\n"
+                "[[entry]]\nmatch = \"recent\"\nhidden = true\n\n"
+                "[[entry]]\npath = \"" + album.toUtf8() + "\"\nname = \"Album Pics\"\nsection = \"cloud\"\n");
+    }
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    auto *layout = platform.property("crowSidebar").value<QObject *>();
+    QVERIFY(layout);
+    // An earlier test may have left the shared layer on an older file.
+    QTRY_VERIFY2(layout->property("problem").toString().isEmpty(), qPrintable(layout->property("problem").toString()));
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    QQuickItem *sidebar = nullptr;
+    const std::function<QQuickItem *(QQuickItem *)> findSidebar = [&](QQuickItem *item) -> QQuickItem * {
+        if (item->property("placesCount").isValid())
+            return item;
+        for (QQuickItem *child : item->childItems())
+            if (auto *found = findSidebar(child))
+                return found;
+        return nullptr;
+    };
+    sidebar = findSidebar(window->contentItem());
+    QVERIFY(sidebar);
+
+    const auto row = [&](const QString &name) { return findItem(sidebar, "name", name); };
+    QTRY_VERIFY(row(QStringLiteral("Album Pics")));
+    QTRY_VERIFY(row(QStringLiteral("Bin")));
+    QVERIFY(!row(QStringLiteral("Trash")));
+    QVERIFY(!row(QStringLiteral("Recent")));
+    QVERIFY(row(QStringLiteral("Home")));
+    // The new section comes first, under its header.
+    QQuickItem *pics = row(QStringLiteral("Album Pics"));
+    QQuickItem *home = row(QStringLiteral("Home"));
+    QVERIFY(pics->mapToScene({}).y() < home->mapToScene({}).y());
+    QCOMPARE(pics->property("sourceRow").toInt(), -1);
+    QQuickItem *header = findItem(sidebar, "section", QStringLiteral("cloud"));
+    QVERIFY(header);
+    QCOMPARE(header->objectName(), QStringLiteral("crowSectionHeader"));
+    QVERIFY(header->height() > 0);
+
+    // A click on the owner's folder opens it.
+    window->requestActivate();
+    QTRY_VERIFY(window->isActive());
+    const auto centre = [](QQuickItem *item) {
+        return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+    };
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(pics));
+    QTRY_COMPARE(window->property("currentPath").toString(), album);
+
+    // Clicking the header folds the section away, and again brings it back.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(header));
+    QTRY_VERIFY(!row(QStringLiteral("Album Pics"))->isVisible());
+    QVERIFY(row(QStringLiteral("Home"))->isVisible());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(findItem(sidebar, "section", QStringLiteral("cloud"))));
+    QTRY_VERIFY(row(QStringLiteral("Album Pics"))->isVisible());
+
+    // Emptying the file puts omanta's sidebar back, live.
+    {
+        QFile f(sidebarFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    }
+    QTRY_VERIFY(row(QStringLiteral("Trash")));
+    QTRY_VERIFY(!row(QStringLiteral("Album Pics")));
+    QVERIFY(row(QStringLiteral("Recent")));
 }
 
 // crow-files: phase 4's "Done when", through the editor: a built-in item
