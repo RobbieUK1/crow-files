@@ -24,7 +24,7 @@ separately and never conflict with upstream merges.
 | `qml/Main.qml` (context menu) | Phase 4: every built-in context-menu item has `objectName: "crow:<id>"` and its text goes through `CrowMenus.label`; omanta's separators are marked `crow:|`; New Document joins the menu once (instead of being inserted/removed) and `CrowMenus.arrange` sets it aside when there are no templates; `onAboutToShow` ends with one `CrowMenus.arrange` call; `crowRunCommand`, a confirm dialog and a reload after `refresh = true` commands |
 | `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits. Phase 3: `ApplicationWindow` instead of `Window` (passes the zoomed font to controls and dialogs); Ctrl +/−/0 zoom everything; the View options −/+ say "Smaller/Larger icons"; a `CrowOverlay`; the sidebar's width comes from `Sizes.sidebarWidth`, with a `SidebarResizer` on its edge, and the header's name hides when it doesn't fit; sizes converted to size tokens |
 | `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
-| `README.md` | Crow Files header crediting omanta and 28allday, with links |
+| `README.md` | Crow Files header crediting omanta and 28allday, with links; the one-line installer at the very top, what Crow Files adds, and "Good to know"; omanta's README follows unchanged |
 | `packaging/omanta.desktop` | Launcher name "Crow Files" (file name and `Exec` unchanged) |
 | `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta |
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
@@ -82,6 +82,7 @@ separately and never conflict with upstream merges.
 | `crow/app/SidebarLayout.*` | `~/.config/crow-files/sidebar.toml`: parsing (line-numbered errors, last good kept), matching entries, folded sections, and `SidebarModel`, the arranged list the sidebar shows over omanta's PlacesModel; saved searches; the editor's side (`draft`, `arrange`, `save`, `SidebarConfig::render`) |
 | `qml/CrowSidebarEditor.qml` | The sidebar editor (main menu → Edit Sidebar…) |
 | `qml/CrowPreferences.qml`, `crow/app/CrowControl.*` | Preferences → Crow Files and Background Thumbnails (zoom, editors, the thumbnail service, watched folders, the bar widget) |
+| `install.sh`, `tests/crow/test_install.sh` | The installer (one line from the README; `--yes`, `--dry-run`, `--uninstall`), tested in dry-run mode with stand-in commands |
 | `crow/app/SettingsBackup.*`, `tests/crow/tst_settingsbackup.cpp` | Export/import of all settings as one file |
 | `tests/crow/tst_crowcontrol.cpp` | Watched-folder edits to locations.toml keep the owner's comments |
 | `qml/MenuEditorDialog.qml` | The menu editor: each menu as rows (show/hide, drag or Move Up/Down, Out of a submenu, Edit, Reset, Remove), a form for commands and conditions, and a live preview for sample selections |

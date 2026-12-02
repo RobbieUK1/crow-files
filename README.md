@@ -1,14 +1,58 @@
 # Crow Files
 
-A personal fork of **[omanta](https://github.com/28allday/omanta)**, the native
-Qt Quick/GIO file manager for Omarchy, created by
-**[28allday](https://github.com/28allday)**. All of omanta's work and credit
-belongs to its author; this fork only adds the extras described in
-[docs/SPEC.md](docs/SPEC.md). See [FORK.md](FORK.md) for what has changed.
+**Install it — paste this one line into a terminal (Super + Enter):**
 
-Licensed under MIT, keeping omanta's original copyright notice (see [LICENSE](LICENSE)).
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/RobbieUK1/crow-files/main/install.sh)
+```
+
+That's all. It builds and installs Crow Files, starts background thumbnails,
+finds your Google Drive folder (or offers to connect one), and asks whether
+to make Crow Files your file manager and put its widget on the Omarchy bar.
+It takes a few minutes, and it's safe to run again to update.
+
+> Until this repository is public, run the same installer from a copy you
+> already have: `~/Work/crow-files/install.sh`.
 
 ---
+
+A file manager for [Omarchy](https://omarchy.org), built on
+**[omanta](https://github.com/28allday/omanta)** by
+**[28allday](https://github.com/28allday)**. All of omanta's work and credit
+belongs to its author; Crow Files adds:
+
+- **Thumbnails on Google Drive and NAS folders**, made in the background and
+  kept ready, so pictures appear without the window ever waiting on the
+  network. Drive thumbnails come straight from Google: no downloading.
+- **Status in the sidebar** for Drive and NAS: connected, offline, or busy.
+- **One zoom** for everything (Ctrl + / Ctrl − / Ctrl 0), and an OLED black mode.
+- **Right-click menus you can rearrange**, with your own commands.
+- **A sidebar you can rearrange**: sections, renaming, hiding, your own
+  folders, and saved searches (like "pictures changed this week").
+- **Preferences for all of it** (Ctrl + ,), including watched folders, and
+  **export/import** of every setting as one file.
+
+### Good to know
+
+- **Settings** live in `~/.config/crow-files/`. Every file can be edited by
+  hand; a mistake never breaks anything — Crow Files keeps the last good
+  settings and tells you the line.
+- **Google Drive** is reached through an [rclone](https://rclone.org) mount.
+  For the fastest Drive thumbnails, give rclone its own Google client ID
+  ([rclone's guide](https://rclone.org/drive/#making-your-own-client-id));
+  without one, thumbnails still appear, but some are made by reading the
+  picture instead of asking Google.
+- **Thumbnail service:** `crow-thumbd --status` shows what it's doing.
+- **To remove it:** `~/.local/src/crow-files/install.sh --uninstall` (or the
+  `install.sh` in your copy). Your settings and Drive folder stay.
+
+See [docs/SPEC.md](docs/SPEC.md) for the design and [FORK.md](FORK.md) for
+every change made to omanta. Licensed under MIT, keeping omanta's original
+copyright notice (see [LICENSE](LICENSE)).
+
+---
+
+*The rest of this page is omanta's own README, kept as it is.*
 
 # omanta
 

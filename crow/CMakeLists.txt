@@ -238,6 +238,11 @@ if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
     set_tests_properties(tst_netcopy PROPERTIES TIMEOUT 120 ENVIRONMENT "GIO_USE_VFS=local;GIO_USE_VOLUME_MONITOR=unix")
 endif()
 
+# crow-files: the installer, in --dry-run mode with stand-in commands.
+if(OMANTA_BUILD_TESTS)
+    add_test(NAME tst_install COMMAND bash ${CMAKE_SOURCE_DIR}/tests/crow/test_install.sh ${CMAKE_SOURCE_DIR})
+endif()
+
 # Every test that runs the app's code reads its look settings from a file in
 # the build folder, never ~/.config/crow-files/settings.toml.
 if(OMANTA_BUILD_TESTS)
