@@ -112,6 +112,7 @@ private Q_SLOTS:
     void crowSidebarFollowsSidebarToml(); // crow-files
     void crowSidebarEditorDoneWhen(); // crow-files
     void crowPreferencesSection(); // crow-files
+    void crowGridBandSelectsTheRowsUnderIt(); // crow-files
     void thumbnailsFollowInPlaceEdits();
     void dragPreviewSurvivesItsOwner();
     void dragCardKeepsEveryCharacter();
@@ -2462,6 +2463,116 @@ void TestQmlViews::crowMenuEditorHidesMovesAndRestores()
     QVERIFY(!restored.contains(QStringLiteral("Record names")));
     QVERIFY(QMetaObject::invokeMethod(menu, "close"));
     QTRY_VERIFY(!menu->property("visible").toBool());
+}
+
+// crow-files: a box drawn over a row of the grid selects that row, not
+// the one below it — unscrolled, scrolled, and after a zoom change.
+void TestQmlViews::crowGridBandSelectsTheRowsUnderIt()
+{
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    QStringList names;
+    for (int i = 0; i < 80; ++i)
+        names << tree.writeFile(QStringLiteral("f%1.txt").arg(i, 2, 10, QLatin1Char('0')));
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    window->resize(900, 700);
+    auto *tab = qobject_cast<QQuickItem *>(window->property("currentTab").value<QObject *>());
+    QVERIFY(tab);
+    QTRY_COMPARE(window->property("visibleCount").toInt(), 80);
+    window->requestActivate();
+    QTRY_VERIFY(window->isActive());
+    tab->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
+    QTRY_COMPARE(tab->property("viewMode").toString(), QStringLiteral("icon"));
+
+    // The cells of one row, in order, as the screen shows them.
+    const auto rowOf = [&](QQuickItem *cell) {
+        QList<QQuickItem *> row;
+        const qreal y = cell->mapToScene(QPointF(0, 0)).y();
+        for (const QString &path : names) {
+            auto *other = findFileRow(tab, path);
+            if (other && other->isVisible() && qAbs(other->mapToScene(QPointF(0, 0)).y() - y) < 1)
+                row << other;
+        }
+        std::sort(row.begin(), row.end(), [](auto *a, auto *b) { return a->x() < b->x(); });
+        return row;
+    };
+    const auto bandOver = [&](const QString &middle) {
+        auto *cell = findFileRow(tab, middle);
+        QVERIFY(cell);
+        const QList<QQuickItem *> row = rowOf(cell);
+        QVERIFY(row.size() >= 3);
+        // From the left padding of the row's first cell to the right
+        // padding of its third: padding starts a band.
+        const QPoint from = row[0]->mapToScene(QPointF(2, row[0]->height() / 2)).toPoint();
+        const QPoint to = row[2]->mapToScene(QPointF(row[2]->width() - 2, row[2]->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(window, (from + to) / 2, 20);
+        QTest::mouseMove(window, to, 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+        QStringList expected;
+        for (int i = 0; i < 3; ++i)
+            expected << row[i]->property("filePath").toString();
+        QStringList got = invoke(tab, "selectedPaths").toStringList();
+        got.sort();
+        expected.sort();
+        QCOMPARE(got, expected);
+    };
+
+    bandOver(names.at(0));
+    QTRY_VERIFY(findFileRow(tab, names.at(20)));
+    bandOver(names.at(20));
+
+    // Scrolled part way, then a different size.
+    auto *grid = findFileRow(tab, names.at(0))->parentItem()->parentItem();
+    QVERIFY(grid && grid->inherits("QQuickGridView"));
+    QMetaObject::invokeMethod(grid, "positionViewAtIndex", Q_ARG(int, 50), Q_ARG(int, 1 /* Center */));
+    QTRY_VERIFY(grid->property("contentY").toReal() > 0);
+    QTRY_VERIFY(findFileRow(tab, names.at(50)) && findFileRow(tab, names.at(50))->isVisible());
+    bandOver(names.at(50));
+    // A zoom change while scrolled moves where the rows start (originY):
+    // zooming out put the band one row below the pointer.
+    const auto zoomThenBand = [&](const char *zoom, int times, int index) {
+        const qreal before = grid->property("cellHeight").toReal();
+        for (int i = 0; i < times; ++i)
+            invoke(tab, zoom);
+        QTRY_VERIFY(grid->property("cellHeight").toReal() != before);
+        QTest::qWait(100);
+        // Into view without moving the origin back: a small scroll.
+        auto *cell = findFileRow(tab, names.at(index));
+        QTRY_VERIFY(cell);
+        const qreal top = cell->mapToItem(grid, QPointF(0, 0)).y();
+        if (top < 0 || top + cell->height() > grid->height())
+            grid->setProperty("contentY", grid->property("contentY").toReal() + top - grid->height() / 3);
+        QTest::qWait(50);
+        bandOver(names.at(index));
+    };
+    zoomThenBand("zoomIn", 1, 50);
+    QVERIFY(grid->property("originY").toReal() != 0);
+    zoomThenBand("zoomOut", 2, 60);
+    QVERIFY(grid->property("originY").toReal() != 0);
 }
 
 void TestQmlViews::thumbnailsFollowInPlaceEdits()

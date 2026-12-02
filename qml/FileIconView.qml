@@ -400,8 +400,10 @@ Item {
             const columns = Math.max(1, Math.floor(view.width / view.cellWidth));
             const firstCol = Math.max(0, Math.floor(x1 / view.cellWidth));
             const lastCol = Math.min(columns - 1, Math.floor(x2 / view.cellWidth));
-            const firstRow = Math.max(0, Math.floor(y1 / view.cellHeight));
-            const lastRow = Math.floor(y2 / view.cellHeight);
+            // crow-files: rows start at originY, not 0 — a zoom change while
+            // scrolled moves it, and the band then took the row below.
+            const firstRow = Math.max(0, Math.floor((y1 - view.originY) / view.cellHeight));
+            const lastRow = Math.floor((y2 - view.originY) / view.cellHeight);
 
             const names = [];
             for (let r = firstRow; r <= lastRow; ++r) {

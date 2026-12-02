@@ -493,9 +493,11 @@ Item {
                     const y2 = Math.max(originY, mouse.y + view.contentY);
                     // Row geometry is uniform, so the hit range is arithmetic
                     // rather than a walk over delegates that may not exist yet.
-                    const first = Math.max(0, Math.floor(y1 / root.rowHeight));
+                    // crow-files: rows start at originY, which a zoom change
+                    // while scrolled moves.
+                    const first = Math.max(0, Math.floor((y1 - view.originY) / root.rowHeight));
                     const last = Math.min(root.tab.files.count - 1,
-                                          Math.floor(y2 / root.rowHeight));
+                                          Math.floor((y2 - view.originY) / root.rowHeight));
                     if (last >= first)
                         root.tab.selectRange(first, last);
                     else
