@@ -35,7 +35,7 @@ public:
                  int intervalMs = 10000);
     ~FolderPoller() override;
 
-    // For tests: poll now.
+    // Poll now (a poll already running is followed by another).
     void pollNow();
 
     // Told about every listing before names are compared; return false to
@@ -53,6 +53,7 @@ private:
     QTimer m_timer;
     std::function<bool(bool ok)> m_onListed;
     bool m_busy = false;
+    bool m_again = false; // asked for while busy: poll again when done
     qint64 m_busySince = 0;
     struct Alive;
     std::shared_ptr<Alive> m_alive;

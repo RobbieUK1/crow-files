@@ -37,8 +37,10 @@ FolderPoller::~FolderPoller()
 
 void FolderPoller::pollNow()
 {
-    if (m_busy)
+    if (m_busy) {
+        m_again = true; // what changed may have happened after it read the folder
         return;
+    }
     m_busy = true;
     m_busySince = QDateTime::currentMSecsSinceEpoch();
     std::thread([alive = m_alive, path = QFile::encodeName(m_folder)] {
@@ -68,6 +70,10 @@ qint64 FolderPoller::busyForMs() const
 void FolderPoller::onListed(const QSet<QString> &names, bool ok)
 {
     m_busy = false;
+    if (m_again) {
+        m_again = false;
+        QMetaObject::invokeMethod(this, &FolderPoller::pollNow, Qt::QueuedConnection);
+    }
     if (m_onListed && !m_onListed(ok))
         return;
     if (!ok)

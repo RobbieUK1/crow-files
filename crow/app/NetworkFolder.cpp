@@ -2,6 +2,7 @@
 
 #include "AppHealth.h"
 #include "FolderMemory.h"
+#include "FolderChanges.h"
 #include "FolderPoller.h"
 #include "LocationDetector.h"
 #include "LocationHealth.h"
@@ -65,6 +66,27 @@ NetworkFolder::NetworkFolder(const QString &folder, Model model, QObject *parent
 
     m_tick.setInterval(500);
     connect(&m_tick, &QTimer::timeout, this, &NetworkFolder::tick);
+
+    // An operation that touched this folder: look now rather than at the
+    // next poll. Names it touched here are re-read too (a file replaced
+    // under the same name has no new name for the poll to notice).
+    const QString resolved = LocationDetector::fromSystem().followLocalLinks(folder);
+    connect(&FolderChanges::instance(), &FolderChanges::touched, this, [this, resolved](const QStringList &paths) {
+        if (m_state != State::Shown || !m_poller)
+            return;
+        bool here = false;
+        for (const QString &path : paths) {
+            const QString parent = QFileInfo(path).path();
+            if (path == m_folder || path == resolved) {
+                here = true;
+            } else if (parent == m_folder || parent == resolved) {
+                here = true;
+                m_model.refresh(QFileInfo(path).fileName());
+            }
+        }
+        if (here)
+            m_poller->pollNow();
+    });
 }
 
 NetworkFolder::~NetworkFolder() = default;

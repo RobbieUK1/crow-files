@@ -6,6 +6,8 @@
 
 #include "DirectoryModel.h"
 #include "SearchModel.h"
+#include "FileOperations.h"
+#include "FolderChanges.h"
 #include "FolderMemory.h"
 #include "FolderPoller.h"
 #include "Location.h"
@@ -88,7 +90,8 @@ private Q_SLOTS:
         m_mount = m_root.filePath(QStringLiteral("mnt"));
         QDir().mkpath(m_mount);
         for (const char *p : { "Photos/a.jpg", "Photos/b.jpg", "Photos/Sub/c.jpg", "Photos/Deep/More/d.jpg",
-                               "Other/e.jpg", "Poll/one.txt", "Pngs/one.png", "Pngs/two.png", "Pngs/notes.txt" })
+                               "Other/e.jpg", "Poll/one.txt", "Pngs/one.png", "Pngs/two.png", "Pngs/notes.txt",
+                               "MoveA/one.txt", "MoveA/two.txt", "MoveA/keep.txt", "MoveB/there.txt" })
             touch(m_backing + QLatin1Char('/') + QLatin1String(p));
         m_slowfs.start(QStringLiteral(CROW_SLOWFS_BIN), { m_backing, m_mount, QStringLiteral("--latency=0"),
                                                           QStringLiteral("--op-log=") + m_root.filePath(QStringLiteral("ops.log")),
@@ -273,6 +276,50 @@ private Q_SLOTS:
 
     // Spec, "Offline handling": an offline location shows as unavailable,
     // with what it last contained (and so its cached thumbnails).
+    // A move between two open NAS folders shows in both at once, not at the
+    // next poll (10 s): the NAS did it in a blink, but the windows looked as
+    // if nothing had happened.
+    void movesShowAtOnceInOpenFolders()
+    {
+        const QString a = m_mount + QStringLiteral("/MoveA");
+        const QString b = m_mount + QStringLiteral("/MoveB");
+        DirectoryModel from;
+        DirectoryModel to;
+        from.setPath(a);
+        to.setPath(b);
+        QTRY_VERIFY_WITH_TIMEOUT(!from.loading() && from.count() == 3, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!to.loading() && to.count() == 1, 5000);
+
+        FileOperations ops;
+        QElapsedTimer took;
+        took.start();
+        ops.move({ a + QStringLiteral("/one.txt") }, b);
+        QTRY_VERIFY_WITH_TIMEOUT(from.indexOfName(QStringLiteral("one.txt")) < 0
+                                     && to.indexOfName(QStringLiteral("one.txt")) >= 0, 5000);
+        QVERIFY2(took.elapsed() < 3000, qPrintable(QString::number(took.elapsed())));
+        QCOMPARE(from.count(), 2);
+        QCOMPARE(to.count(), 2);
+
+        // A rename in place, and a delete.
+        took.restart();
+        ops.rename(a + QStringLiteral("/two.txt"), QStringLiteral("renamed.txt"));
+        QTRY_VERIFY_WITH_TIMEOUT(from.indexOfName(QStringLiteral("renamed.txt")) >= 0
+                                     && from.indexOfName(QStringLiteral("two.txt")) < 0, 5000);
+        ops.deletePermanently({ b + QStringLiteral("/there.txt") });
+        QTRY_VERIFY_WITH_TIMEOUT(to.indexOfName(QStringLiteral("there.txt")) < 0, 5000);
+        QVERIFY2(took.elapsed() < 3000, qPrintable(QString::number(took.elapsed())));
+
+        // What an operation touched, as told to the folders.
+        FileOperationRequest request;
+        request.kind = FileOperationRequest::Move;
+        request.sources = { QStringLiteral("/n/a/x.jpg") };
+        request.destination = QStringLiteral("/n/b/");
+        FileOperationResult result;
+        result.transfers.append({ QStringLiteral("/n/a/x.jpg"), QStringLiteral("/n/b/x.jpg"), false, true, true });
+        QCOMPARE(crow::FolderChanges::touchedPaths(request, result),
+                 (QStringList { QStringLiteral("/n/a/x.jpg"), QStringLiteral("/n/b"), QStringLiteral("/n/b/x.jpg") }));
+    }
+
     void offlineFolderShowsWhatWasThere()
     {
         const QString photos = m_mount + QStringLiteral("/Photos");

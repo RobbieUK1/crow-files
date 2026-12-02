@@ -1,6 +1,7 @@
 #include "FileOperations.h"
 
 #include "FileOperationWorker.h"
+#include "FolderChanges.h" // crow-files
 #include "Location.h"
 
 #include <QDir>
@@ -315,6 +316,7 @@ void FileOperations::handleSuccess(quint64 id, const FileOperationResult &result
         recordUndo(m_current.originalRequest, combined);
     }
 
+    crow::FolderChanges::instance().announce(crow::FolderChanges::touchedPaths(m_current.request, result)); // crow-files
     Q_EMIT operationFinished(m_current.request.describe());
     startNext();
 }
@@ -352,6 +354,7 @@ void FileOperations::handleFailure(quint64 id, const QString &message,
     if (!m_current.isUndo && m_current.request.kind == FileOperationRequest::Trash
         && !result.trashUnavailable.isEmpty())
         Q_EMIT trashUnavailable(result.trashUnavailable, m_current.requester);
+    crow::FolderChanges::instance().announce(crow::FolderChanges::touchedPaths(m_current.request, result)); // crow-files: what it did before failing
     startNext();
 }
 

@@ -129,6 +129,7 @@ add_library(crow_app STATIC
     app/ThumbHandoff.h
     app/FolderMemory.cpp
     app/FolderMemory.h
+    app/FolderChanges.cpp
     app/FolderPoller.cpp
     app/MenuLayout.cpp
     app/MenuLayout.h
@@ -211,7 +212,9 @@ if(OMANTA_BUILD_TESTS AND FUSE3_FOUND)
         ${CMAKE_SOURCE_DIR}/src/ArchiveEngine.cpp
         ${CMAKE_SOURCE_DIR}/src/DirectoryModel.cpp
         ${CMAKE_SOURCE_DIR}/src/SearchModel.cpp
-        ${CMAKE_SOURCE_DIR}/src/FileEntry.cpp)
+        ${CMAKE_SOURCE_DIR}/src/FileEntry.cpp
+        ${CMAKE_SOURCE_DIR}/src/FileOperations.cpp
+        ${CMAKE_SOURCE_DIR}/src/FileOperationWorker.cpp)
     set_target_properties(tst_nofreeze PROPERTIES AUTOMOC ON)
     target_compile_definitions(tst_nofreeze PRIVATE QT_NO_KEYWORDS CROW_SLOWFS_BIN="$<TARGET_FILE:crow-slowfs>")
     target_include_directories(tst_nofreeze PRIVATE ${CMAKE_SOURCE_DIR}/src)
