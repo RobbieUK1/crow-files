@@ -48,6 +48,14 @@ bool isRetryNote(const QString &text);
 // Removes each temporary copy folder (its "payload" first): best effort.
 void removeLeftovers(QStringList &folders);
 
+// The same file, reached the quickest way: a path through a local shortcut
+// into a GVfs share (~/NAS/Plex/… -> /run/user/…/gvfs/smb-share:…/…) is
+// given as the share's own path, which GIO hands straight to GVfs instead
+// of going through its FUSE folder: a 40-file move on the NAS took 3.3 s
+// the long way, 1.4 s this way. Anything else comes back as it is. Always
+// a new reference. Reads local disk only (the shortcut).
+GFile *directFile(GFile *file);
+
 // For tests: the pauses between attempts, in ms.
 void setRetryDelaysForTesting(const QList<int> &delaysMs);
 

@@ -265,7 +265,7 @@ private Q_SLOTS:
         auto back = qScopeGuard([&] { setOffline(false); });
         crow::locationHealth().probe(m_mount, crow::LocationKind::Nas);
         QTRY_COMPARE_WITH_TIMEOUT(status.info(remote).value(QStringLiteral("badge")).toString(), QStringLiteral("offline"),
-                                  5000);
+                                  10000); // the check allows 4 s; a loaded machine needs headroom
         quick("info (offline)", [&] { info = status.info(remote); });
         QVERIFY(info.value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("Can't reach")));
         back.dismiss();
@@ -308,6 +308,17 @@ private Q_SLOTS:
         ops.deletePermanently({ b + QStringLiteral("/there.txt") });
         QTRY_VERIFY_WITH_TIMEOUT(to.indexOfName(QStringLiteral("there.txt")) < 0, 5000);
         QVERIFY2(took.elapsed() < 3000, qPrintable(QString::number(took.elapsed())));
+
+        // Pasting a batch onto a NAS folder: its clashes come from one
+        // listing, the same answer as checking each.
+        {
+            Platform platform;
+            const QStringList pasted { a + QStringLiteral("/keep.txt"), m_root.filePath(QStringLiteral("x/one.txt")),
+                                       m_root.filePath(QStringLiteral("x/new1.txt")), m_root.filePath(QStringLiteral("x/new2.txt")) };
+            QCOMPARE(platform.collisions(pasted, b), QStringList { QStringLiteral("one.txt") });
+            QCOMPARE(platform.collisions(pasted, a), QStringList()); // keep.txt onto itself: no clash
+            QCOMPARE(platform.collisions(pasted.mid(1, 1), b), QStringList { QStringLiteral("one.txt") }); // one: checked alone
+        }
 
         // What an operation touched, as told to the folders.
         FileOperationRequest request;

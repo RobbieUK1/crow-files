@@ -5,6 +5,7 @@
 
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QScopeGuard> // crow-files
 #include <QSet>
 #include <QUuid>
 
@@ -890,7 +891,12 @@ bool FileOperationWorker::doTransfer(const FileOperationRequest &request, bool r
             return fail();
         }
 
-        const bool existed = exists(destination);
+        // crow-files: a NAS move is asked of the share directly, not through
+        // the ~/NAS shortcut's FUSE folder (2-3x quicker). Results keep the
+        // paths as given.
+        GFile *direct[2] = { crow::directFile(source), crow::directFile(destination) };
+        auto releaseDirect = qScopeGuard([&] { g_object_unref(direct[0]); g_object_unref(direct[1]); });
+        const bool existed = exists(direct[1]);
         // Handle conflicts in the recursive plan, including directory merges.
         // NO_FALLBACK_FOR_MOVE makes cross-device moves use our own journalled
         // copy/delete path instead of GIO's file-only fallback.
@@ -898,7 +904,7 @@ bool FileOperationWorker::doTransfer(const FileOperationRequest &request, bool r
             GError *gerror = nullptr;
             const auto flags = GFileCopyFlags(G_FILE_COPY_NOFOLLOW_SYMLINKS
                                                | G_FILE_COPY_NO_FALLBACK_FOR_MOVE);
-            if (g_file_move(source, destination, flags, m_cancellable, nullptr, nullptr, &gerror)) {
+            if (g_file_move(direct[0], direct[1], flags, m_cancellable, nullptr, nullptr, &gerror)) { // crow-files: direct
                 result.sources << path;
                 result.produced << pathOf(destination);
                 result.transfers.append({path, pathOf(destination), false, true, true});

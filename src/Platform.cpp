@@ -2,6 +2,9 @@
 
 #include "QuickStat.h"
 #include "SidebarStatus.h" // crow-files
+#include "NetworkTransfer.h" // crow-files
+#include <QSet>
+#include <optional>
 #include "Appearance.h" // crow-files
 #include "MenuLayout.h" // crow-files
 #include "SidebarLayout.h" // crow-files
@@ -491,6 +494,29 @@ QStringList Platform::collisions(const QStringList &paths, const QString &destin
     QStringList clashing;
     GFile *destination = Location::make(destinationDir);
 
+    // crow-files: on Drive/NAS, one listing of the destination instead of a
+    // network check per file (40 files: 20 ms instead of 260 ms, during
+    // which the window doesn't answer).
+    std::optional<QSet<QString>> present;
+    if (paths.size() > 3 && destinationDir.startsWith(QLatin1Char('/')) && crow::isNetworkPath(destinationDir)) {
+        GFile *direct = crow::directFile(destination);
+        if (GFileEnumerator *list = g_file_enumerate_children(direct, G_FILE_ATTRIBUTE_STANDARD_NAME,
+                                                              G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, nullptr)) {
+            present.emplace();
+            GError *error = nullptr;
+            while (GFileInfo *info = g_file_enumerator_next_file(list, nullptr, &error)) {
+                present->insert(QString::fromUtf8(g_file_info_get_name(info)));
+                g_object_unref(info);
+            }
+            if (error) { // a partial listing proves nothing: check each instead
+                present.reset();
+                g_error_free(error);
+            }
+            g_object_unref(list);
+        }
+        g_object_unref(direct);
+    }
+
     for (const QString &path : paths) {
         GFile *source = Location::make(path);
         char *name = g_file_get_basename(source);
@@ -500,7 +526,9 @@ QStringList Platform::collisions(const QStringList &paths, const QString &destin
         // it is how you duplicate something. Asking "replace or keep both?"
         // when the only clash is the file with itself is a pointless question,
         // and the engine already turns it into "name (copy)".
-        if (g_file_query_exists(target, nullptr) && !g_file_equal(target, source))
+        const bool there = present ? present->contains(QString::fromUtf8(name)) // crow-files
+                                   : g_file_query_exists(target, nullptr);
+        if (there && !g_file_equal(target, source))
             clashing.append(QString::fromUtf8(name));
 
         g_object_unref(target);

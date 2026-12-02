@@ -128,6 +128,32 @@ private Q_SLOTS:
         crow::setRetryDelaysForTesting({ 1500, 1500, 1500 });
     }
 
+    // crow-files: a move through a shortcut into a GVfs share goes to the
+    // share's own path (GIO then skips GVfs's FUSE folder).
+    void directFileSkipsShortcuts()
+    {
+        QTemporaryDir dir;
+        const QString gvfs = dir.filePath(QStringLiteral("gvfs"));
+        const QString share = gvfs + QStringLiteral("/smb-share:server=nas,share=plex");
+        QVERIFY(QDir().mkpath(share + QStringLiteral("/Films")));
+        QVERIFY(QFile::link(share, dir.filePath(QStringLiteral("Plex"))));
+        qputenv("CROW_GVFS_DIR", gvfs.toUtf8());
+        auto unset = qScopeGuard([] { qunsetenv("CROW_GVFS_DIR"); });
+        const auto direct = [](const QString &path) {
+            GFile *in = g_file_new_for_path(path.toUtf8().constData());
+            GFile *out = crow::directFile(in);
+            char *p = g_file_get_path(out);
+            const QString result = QString::fromUtf8(p);
+            g_free(p);
+            g_object_unref(out);
+            g_object_unref(in);
+            return result;
+        };
+        QCOMPARE(direct(dir.filePath(QStringLiteral("Plex/Films/a.mkv"))), share + QStringLiteral("/Films/a.mkv"));
+        QCOMPARE(direct(share + QStringLiteral("/Films")), share + QStringLiteral("/Films")); // already direct
+        QCOMPARE(direct(m_local + QStringLiteral("/photo.jpg")), m_local + QStringLiteral("/photo.jpg")); // not a share
+    }
+
     void cleanupTestCase()
     {
         setOffline(false);

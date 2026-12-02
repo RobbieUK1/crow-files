@@ -1,5 +1,6 @@
 #include "NetworkTransfer.h"
 
+#include "LocationDetector.h"
 #include "QuickStat.h"
 
 #include <QFile>
@@ -208,6 +209,25 @@ void TransferPace::tick()
     const QString text = compose(now);
     if (text != before && m_onChange)
         m_onChange(text);
+}
+
+GFile *directFile(GFile *file)
+{
+    if (!file || !g_file_is_native(file))
+        return file ? G_FILE(g_object_ref(file)) : nullptr;
+    char *raw = g_file_get_path(file);
+    const QString path = raw ? QString::fromUtf8(raw) : QString();
+    g_free(raw);
+    // CROW_GVFS_DIR: tests stand a folder in for GVfs's.
+    const QString gvfs = qEnvironmentVariable("CROW_GVFS_DIR",
+                                              QString::fromUtf8(g_get_user_runtime_dir()) + QStringLiteral("/gvfs"))
+        + QLatin1Char('/');
+    if (path.isEmpty() || path.startsWith(gvfs))
+        return G_FILE(g_object_ref(file));
+    const QString resolved = LocationDetector::fromSystem().followLocalLinks(path);
+    if (resolved == path || !resolved.startsWith(gvfs))
+        return G_FILE(g_object_ref(file));
+    return g_file_new_for_path(resolved.toUtf8().constData());
 }
 
 } // namespace crow
