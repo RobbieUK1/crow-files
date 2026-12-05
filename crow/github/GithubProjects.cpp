@@ -1,0 +1,656 @@
+#include "GithubProjects.h"
+
+#include "CrowPaths.h"
+
+#include <toml++/toml.hpp>
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+
+#include <algorithm>
+#include <functional>
+
+namespace crow::github {
+
+namespace {
+
+constexpr const char *kStandInFile = ".crow-github";
+constexpr int kMaxTopics = 20;   // GitHub's limit
+constexpr int kMaxTopicLength = 50;
+constexpr int kMaxDepth = 12;
+
+QString key(const QString &fullName) { return fullName.toLower(); }
+
+bool sameName(const QString &a, const QString &b) { return a.compare(b, Qt::CaseInsensitive) == 0; }
+
+QString envOr(const char *name, const QString &fallback)
+{
+    const QString value = qEnvironmentVariable(name);
+    return value.isEmpty() ? fallback : value;
+}
+
+} // namespace
+
+QString configPath() { return envOr("CROW_GITHUB_FILE", configDir() + QStringLiteral("/github.toml")); }
+QString statePath() { return envOr("CROW_GITHUB_STATE", dataDir() + QStringLiteral("/github-state.json")); }
+QString ghProgram() { return envOr("CROW_GH", QStringLiteral("gh")); }
+
+// --- Config -----------------------------------------------------------------
+
+Config Config::defaults()
+{
+    Config config;
+    config.root = expandHome(QStringLiteral("~/GitHub"));
+    return config;
+}
+
+Config Config::load(const QString &file)
+{
+    Config config = defaults();
+    if (!QFileInfo::exists(file))
+        return config;
+
+    toml::table table;
+    try {
+        table = toml::parse_file(file.toStdString());
+    } catch (const toml::parse_error &e) {
+        config.error = QStringLiteral("%1, line %2: %3")
+                           .arg(file).arg(e.source().begin.line)
+                           .arg(QString::fromUtf8(e.description().data(), e.description().size()));
+        return config;
+    }
+
+    Config read = defaults();
+    QString error;
+    for (auto &&[k, node] : table) {
+        const std::string_view name = k.str();
+        const int line = node.source().begin.line;
+        auto text = node.value_exact<std::string>();
+        QString value = text ? QString::fromStdString(*text).trimmed() : QString();
+        if (name != "root" && name != "unsorted" && name != "archive" && name != "index_repo") {
+            error = QStringLiteral("line %1: unknown setting \"%2\"").arg(line).arg(QString::fromUtf8(name.data(), name.size()));
+            break;
+        }
+        if (!text || value.isEmpty() || (name != "root" && value.contains(QLatin1Char('/')))) {
+            error = QStringLiteral("line %1: \"%2\" should be a name in quotes")
+                        .arg(line).arg(QString::fromUtf8(name.data(), name.size()));
+            break;
+        }
+        if (name == "root")
+            read.root = expandHome(value);
+        else if (name == "unsorted")
+            read.unsorted = value;
+        else if (name == "archive")
+            read.archive = value;
+        else
+            read.indexRepo = value;
+    }
+    if (error.isEmpty() && sameName(read.unsorted, read.archive))
+        error = QStringLiteral("\"unsorted\" and \"archive\" must be different folders");
+    if (!error.isEmpty()) {
+        config.error = file + QStringLiteral(", ") + error;
+        return config;
+    }
+    return read;
+}
+
+// --- The project list -------------------------------------------------------
+
+const Repo *Account::find(const QString &fullName) const
+{
+    for (const Repo &repo : repos)
+        if (sameName(repo.fullName, fullName))
+            return &repo;
+    return nullptr;
+}
+
+QList<Repo> parseRepoList(const QByteArray &json, QString *error)
+{
+    QList<Repo> repos;
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &parseError);
+    if (!doc.isArray()) {
+        if (error)
+            *error = QStringLiteral("GitHub's project list couldn't be read (%1)").arg(parseError.errorString());
+        return repos;
+    }
+    for (const QJsonValue &value : doc.array()) {
+        const QJsonObject o = value.toObject();
+        Repo repo;
+        repo.fullName = o.value(QLatin1String("nameWithOwner")).toString();
+        repo.name = o.value(QLatin1String("name")).toString();
+        repo.owner = o.value(QLatin1String("owner")).toObject().value(QLatin1String("login")).toString();
+        repo.description = o.value(QLatin1String("description")).toString();
+        repo.url = o.value(QLatin1String("url")).toString();
+        repo.isPrivate = o.value(QLatin1String("isPrivate")).toBool();
+        repo.archived = o.value(QLatin1String("isArchived")).toBool();
+        repo.fork = o.value(QLatin1String("isFork")).toBool();
+        for (const QJsonValue &topic : o.value(QLatin1String("repositoryTopics")).toArray())
+            repo.topics << topic.toObject().value(QLatin1String("name")).toString();
+        if (repo.fullName.isEmpty() || repo.name.isEmpty())
+            continue;
+        repos << repo;
+    }
+    return repos;
+}
+
+namespace {
+
+bool runGh(const QStringList &args, int timeoutMs, QByteArray *out, QString *error)
+{
+    QProcess gh;
+    gh.start(ghProgram(), args);
+    if (!gh.waitForStarted(5000)) {
+        *error = QStringLiteral("the GitHub CLI (gh) isn't installed");
+        return false;
+    }
+    if (!gh.waitForFinished(timeoutMs)) {
+        gh.kill();
+        gh.waitForFinished(2000);
+        *error = QStringLiteral("GitHub didn't answer in time");
+        return false;
+    }
+    if (gh.exitStatus() != QProcess::NormalExit || gh.exitCode() != 0) {
+        const QString said = QString::fromUtf8(gh.readAllStandardError()).trimmed();
+        *error = said.contains(QLatin1String("auth login"))
+                     ? QStringLiteral("not signed in to GitHub (run: gh auth login)")
+                     : QStringLiteral("gh failed: %1").arg(said.isEmpty() ? QStringLiteral("no reason given") : said.section(QLatin1Char('\n'), 0, 0));
+        return false;
+    }
+    *out = gh.readAllStandardOutput();
+    return true;
+}
+
+} // namespace
+
+Account fetchAccount(int timeoutMs)
+{
+    Account account;
+    QByteArray out;
+    if (!runGh({ QStringLiteral("api"), QStringLiteral("user"), QStringLiteral("--jq"), QStringLiteral(".login") },
+               timeoutMs, &out, &account.error))
+        return account;
+    account.login = QString::fromUtf8(out).trimmed();
+    if (account.login.isEmpty()) {
+        account.error = QStringLiteral("GitHub didn't say who is signed in");
+        return account;
+    }
+    if (!runGh({ QStringLiteral("repo"), QStringLiteral("list"), account.login,
+                 QStringLiteral("--limit"), QStringLiteral("2000"), QStringLiteral("--json"),
+                 QStringLiteral("nameWithOwner,name,owner,description,url,isPrivate,isArchived,isFork,repositoryTopics") },
+               timeoutMs, &out, &account.error))
+        return account;
+    account.repos = parseRepoList(out, &account.error);
+    return account;
+}
+
+// --- Reading the tree -------------------------------------------------------
+
+QString topicFor(const QString &folderName)
+{
+    // Letters lose their accents; anything else that isn't a-z or 0-9 is a hyphen.
+    const QString plain = folderName.normalized(QString::NormalizationForm_KD).toLower();
+    QString topic;
+    for (const QChar c : plain) {
+        if ((c >= QLatin1Char('a') && c <= QLatin1Char('z')) || (c >= QLatin1Char('0') && c <= QLatin1Char('9')))
+            topic += c;
+        else if (c.category() == QChar::Mark_NonSpacing)
+            continue;
+        else if (!topic.isEmpty() && !topic.endsWith(QLatin1Char('-')))
+            topic += QLatin1Char('-');
+    }
+    while (topic.endsWith(QLatin1Char('-')))
+        topic.chop(1);
+    if (topic.size() > kMaxTopicLength) {
+        topic.truncate(kMaxTopicLength);
+        while (topic.endsWith(QLatin1Char('-')))
+            topic.chop(1);
+    }
+    return topic;
+}
+
+QString repoFromUrl(const QString &url)
+{
+    static const QRegularExpression re(QStringLiteral(
+        R"(^(?:(?:https?|ssh|git)://(?:[^@/]+@)?github\.com(?::\d+)?/|[^@/:]+@github\.com:|github\.com:)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$)"));
+    const auto m = re.match(url.trimmed());
+    if (!m.hasMatch())
+        return {};
+    return m.captured(1) + QLatin1Char('/') + m.captured(2);
+}
+
+namespace {
+
+QString gitConfigFile(const QString &cloneDir)
+{
+    const QString dotGit = cloneDir + QStringLiteral("/.git");
+    const QFileInfo info(dotGit);
+    if (info.isDir())
+        return dotGit + QStringLiteral("/config");
+    // A ".git" file ("gitdir: …"): a worktree or a submodule.
+    QFile f(dotGit);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    const QString line = QString::fromUtf8(f.readLine(4096)).trimmed();
+    if (!line.startsWith(QLatin1String("gitdir:")))
+        return {};
+    QString gitDir = line.mid(7).trimmed();
+    if (QDir::isRelativePath(gitDir))
+        gitDir = QDir::cleanPath(cloneDir + QLatin1Char('/') + gitDir);
+    QFile common(gitDir + QStringLiteral("/commondir"));
+    if (common.open(QIODevice::ReadOnly)) {
+        QString c = QString::fromUtf8(common.readAll()).trimmed();
+        gitDir = QDir::isRelativePath(c) ? QDir::cleanPath(gitDir + QLatin1Char('/') + c) : c;
+    }
+    return gitDir + QStringLiteral("/config");
+}
+
+} // namespace
+
+QString originUrl(const QString &cloneDir)
+{
+    QFile f(gitConfigFile(cloneDir));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    static const QRegularExpression section(QStringLiteral(R"(^\[\s*remote\s+"origin"\s*\]$)"));
+    bool inOrigin = false;
+    while (!f.atEnd()) {
+        const QString line = QString::fromUtf8(f.readLine(65536)).trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            inOrigin = section.match(line).hasMatch();
+            continue;
+        }
+        if (!inOrigin)
+            continue;
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq > 0 && line.left(eq).trimmed().compare(QLatin1String("url"), Qt::CaseInsensitive) == 0)
+            return line.mid(eq + 1).trimmed();
+    }
+    return {};
+}
+
+QString readStandIn(const QString &dir, QString *error)
+{
+    const QString file = dir + QLatin1Char('/') + QLatin1String(kStandInFile);
+    try {
+        const toml::table table = toml::parse_file(file.toStdString());
+        if (auto repo = table["repo"].value_exact<std::string>()) {
+            const QString name = QString::fromStdString(*repo).trimmed();
+            static const QRegularExpression valid(QStringLiteral(R"(^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$)"));
+            if (valid.match(name).hasMatch())
+                return name;
+        }
+        if (error)
+            *error = QStringLiteral("%1: no project named in it").arg(file);
+    } catch (const toml::parse_error &e) {
+        if (error)
+            *error = QStringLiteral("%1, line %2: %3").arg(file).arg(e.source().begin.line)
+                         .arg(QString::fromUtf8(e.description().data(), e.description().size()));
+    }
+    return {};
+}
+
+Tree scan(const Config &config)
+{
+    Tree tree;
+    const QDir root(config.root);
+    tree.rootExists = root.exists();
+    if (!tree.rootExists)
+        return tree;
+
+    std::function<void(const QString &, const QStringList &)> walk = [&](const QString &dir, const QStringList &groups) {
+        const QFileInfoList children = QDir(dir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+        for (const QFileInfo &child : children) {
+            const QString path = child.absoluteFilePath();
+            const QString relative = root.relativeFilePath(path);
+            if (child.isSymLink()) {
+                tree.problems << QStringLiteral("%1 is a shortcut to another folder: skipped").arg(relative);
+                continue;
+            }
+            const bool isStandIn = QFileInfo::exists(path + QLatin1Char('/') + QLatin1String(kStandInFile));
+            const bool isClone = QFileInfo::exists(path + QStringLiteral("/.git"));
+            if (isStandIn && isClone) {
+                tree.problems << QStringLiteral("%1 is both a downloaded project and a stand-in: skipped").arg(relative);
+                continue;
+            }
+            if (isStandIn || isClone) {
+                Placed placed;
+                placed.path = path;
+                placed.kind = isClone ? FolderKind::Clone : FolderKind::StandIn;
+                placed.groups = groups;
+                if (isClone) {
+                    placed.repo = repoFromUrl(originUrl(path));
+                    // A stand-in dropped into a project folder by mistake.
+                    const QFileInfoList inside = QDir(path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+                    for (const QFileInfo &in : inside)
+                        if (QFileInfo::exists(in.absoluteFilePath() + QLatin1Char('/') + QLatin1String(kStandInFile)))
+                            tree.problems << QStringLiteral("%1 is inside the project %2: move it out")
+                                                 .arg(root.relativeFilePath(in.absoluteFilePath()), relative);
+                } else {
+                    QString error;
+                    placed.repo = readStandIn(path, &error);
+                    if (placed.repo.isEmpty()) {
+                        tree.problems << error;
+                        continue;
+                    }
+                }
+                tree.projects << placed;
+                continue;
+            }
+            if (child.fileName().startsWith(QLatin1Char('.')))
+                continue;
+            if (groups.size() + 1 >= kMaxDepth) {
+                tree.problems << QStringLiteral("%1 is nested too deep: skipped").arg(relative);
+                continue;
+            }
+            tree.groups << relative;
+            walk(path, groups + QStringList { child.fileName() });
+        }
+    };
+    walk(root.absolutePath(), {});
+    return tree;
+}
+
+// --- State ------------------------------------------------------------------
+
+State State::load(const QString &file)
+{
+    State state;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return state;
+    const QJsonObject added = QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String("added")).toObject();
+    for (auto it = added.begin(); it != added.end(); ++it) {
+        QStringList topics;
+        for (const QJsonValue &v : it.value().toArray())
+            topics << v.toString();
+        state.added.insert(key(it.key()), topics);
+    }
+    return state;
+}
+
+bool State::save(const QString &file, QString *error) const
+{
+    QJsonObject added;
+    for (auto it = this->added.begin(); it != this->added.end(); ++it)
+        if (!it.value().isEmpty())
+            added.insert(it.key(), QJsonArray::fromStringList(it.value()));
+    QDir().mkpath(QFileInfo(file).absolutePath());
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly)) {
+        if (error)
+            *error = f.errorString();
+        return false;
+    }
+    f.write(QJsonDocument(QJsonObject { { QStringLiteral("added"), added } }).toJson());
+    if (!f.commit()) {
+        if (error)
+            *error = f.errorString();
+        return false;
+    }
+    return true;
+}
+
+// --- The plan ---------------------------------------------------------------
+
+namespace {
+
+bool inArchive(const Config &config, const QStringList &groups)
+{
+    return !groups.isEmpty() && sameName(groups.first(), config.archive);
+}
+
+// The topics a project's folders give, or nullopt (with a problem) if one gives none.
+std::optional<QStringList> folderTopics(const Config &config, const Placed &placed, const QDir &root,
+                                        QStringList *problems)
+{
+    QStringList topics;
+    for (int i = 0; i < placed.groups.size(); ++i) {
+        const QString &group = placed.groups.at(i);
+        if (i == 0 && (sameName(group, config.unsorted) || sameName(group, config.archive)))
+            continue;
+        const QString topic = topicFor(group);
+        if (topic.isEmpty()) {
+            *problems << QStringLiteral("the folder \"%1\" (above %2) gives no GitHub topic: use some letters or numbers in its name")
+                             .arg(group, root.relativeFilePath(placed.path));
+            return std::nullopt;
+        }
+        if (!topics.contains(topic))
+            topics << topic;
+    }
+    return topics;
+}
+
+} // namespace
+
+Plan makePlan(const Config &config, const Tree &tree, const Account &account, const State &state)
+{
+    Plan plan;
+    plan.problems = tree.problems;
+    const QDir root(config.root);
+
+    QMap<QString, QList<const Placed *>> byRepo;
+    for (const Placed &placed : tree.projects) {
+        if (placed.repo.isEmpty()) {
+            plan.notYours << QStringLiteral("%1 (not from GitHub)").arg(root.relativeFilePath(placed.path));
+            continue;
+        }
+        const QString owner = placed.repo.section(QLatin1Char('/'), 0, 0);
+        if (!sameName(owner, account.login)) {
+            plan.notYours << QStringLiteral("%1 (%2)").arg(root.relativeFilePath(placed.path), placed.repo);
+            continue;
+        }
+        if (!account.find(placed.repo)) {
+            plan.problems << QStringLiteral("%1: %2 isn't on GitHub (deleted or renamed there?)")
+                                 .arg(root.relativeFilePath(placed.path), placed.repo);
+            continue;
+        }
+        byRepo[key(placed.repo)] << &placed;
+    }
+
+    for (const Repo &repo : account.repos) {
+        if (sameName(repo.name, config.indexRepo))
+            continue;   // the index page's own project is the helper's, not filed
+        const QList<const Placed *> places = byRepo.value(key(repo.fullName));
+        if (places.isEmpty()) {
+            plan.missing << repo.fullName;
+            continue;
+        }
+        if (places.size() > 1) {
+            QStringList where;
+            for (const Placed *p : places)
+                where << root.relativeFilePath(p->path);
+            plan.problems << QStringLiteral("%1 is in more than one place: %2").arg(repo.name, where.join(QStringLiteral(", ")));
+            continue;
+        }
+        const Placed &placed = *places.first();
+        Change change;
+        change.repo = repo.fullName;
+        change.path = placed.path;
+        change.topics = repo.topics;
+
+        if (inArchive(config, placed.groups)) {
+            // Archived projects are read-only on GitHub: their topics stay as they were.
+            if (!repo.archived)
+                change.archived = true;
+        } else {
+            const auto wanted = folderTopics(config, placed, root, &plan.problems);
+            if (!wanted)
+                continue;
+            QStringList managed;
+            for (const QString &t : state.added.value(key(repo.fullName)))
+                if (repo.topics.contains(t))
+                    managed << t;
+            QStringList topics;
+            for (const QString &t : repo.topics)
+                if (!managed.contains(t) || wanted->contains(t))
+                    topics << t;
+                else
+                    change.removeTopics << t;
+            for (const QString &t : *wanted)
+                if (!topics.contains(t)) {
+                    topics << t;
+                    change.addTopics << t;
+                }
+            if (topics.size() > kMaxTopics) {
+                plan.problems << QStringLiteral("%1 would have %2 topics; GitHub allows %3")
+                                     .arg(repo.name).arg(topics.size()).arg(kMaxTopics);
+                continue;
+            }
+            change.topics = topics;
+            if (repo.archived)
+                change.archived = false;
+        }
+        if (!change.addTopics.isEmpty() || !change.removeTopics.isEmpty() || change.archived)
+            plan.changes << change;
+    }
+    return plan;
+}
+
+// --- Stand-ins --------------------------------------------------------------
+
+FillResult fill(const Config &config, const Plan &plan, const Account &account)
+{
+    FillResult result;
+    // Both special folders exist from the start, so there is somewhere to drag to.
+    for (const QString &special : { config.unsorted, config.archive })
+        if (!QDir().mkpath(config.root + QLatin1Char('/') + special))
+            result.problems << QStringLiteral("couldn't make %1").arg(special);
+    for (const QString &fullName : plan.missing) {
+        const Repo *repo = account.find(fullName);
+        if (!repo)
+            continue;
+        const QString dir = QStringLiteral("%1/%2/%3").arg(config.root, repo->archived ? config.archive : config.unsorted, repo->name);
+        if (QFileInfo::exists(dir)) {
+            result.problems << QStringLiteral("%1 already exists, so no stand-in was made for %2")
+                                   .arg(QDir(config.root).relativeFilePath(dir), repo->fullName);
+            continue;
+        }
+        if (!QDir().mkpath(dir)) {
+            result.problems << QStringLiteral("couldn't make %1").arg(dir);
+            continue;
+        }
+        QSaveFile f(dir + QLatin1Char('/') + QLatin1String(kStandInFile));
+        if (!f.open(QIODevice::WriteOnly)) {
+            result.problems << QStringLiteral("couldn't write in %1").arg(dir);
+            continue;
+        }
+        f.write(QStringLiteral("# Crow Files: a stand-in for a GitHub project that isn't downloaded here.\n"
+                               "# File this folder anywhere under %1; don't edit this file.\n"
+                               "repo = \"%2\"\n").arg(QDir(config.root).dirName(), repo->fullName).toUtf8());
+        if (!f.commit()) {
+            result.problems << QStringLiteral("couldn't write in %1").arg(dir);
+            continue;
+        }
+        result.created << dir;
+    }
+    return result;
+}
+
+// --- The index page ---------------------------------------------------------
+
+namespace {
+
+QString escapeMarkdown(QString text)
+{
+    static const QString special = QStringLiteral("\\`*_[]<>#|");
+    QString out;
+    for (const QChar c : text.replace(QLatin1Char('\n'), QLatin1Char(' ')))
+        out += special.contains(c) ? QStringLiteral("\\") + c : QString(c);
+    return out;
+}
+
+struct Group
+{
+    QMap<QString, Group> children;          // ordered by lowercased name
+    QMap<QString, QString> childNames;      // lowercased → as written
+    QList<const Repo *> repos;
+
+    int count() const
+    {
+        int n = repos.size();
+        for (const Group &g : children)
+            n += g.count();
+        return n;
+    }
+};
+
+} // namespace
+
+QString indexMarkdown(const Config &config, const Tree &tree, const Account &account)
+{
+    Group top;
+    for (const Placed &placed : tree.projects) {
+        const Repo *repo = placed.repo.isEmpty() ? nullptr : account.find(placed.repo);
+        if (!repo || !sameName(repo->owner, account.login))
+            continue;
+        Group *g = &top;
+        for (const QString &name : placed.groups) {
+            g->childNames.insert(name.toLower(), name);
+            g = &g->children[name.toLower()];
+        }
+        if (!g->repos.contains(repo))
+            g->repos << repo;
+    }
+
+    const QString base = QStringLiteral("https://github.com/%1?tab=repositories").arg(account.login);
+    QString md;
+    md += QStringLiteral("# My GitHub projects\n\n");
+    md += QStringLiteral("The folders in `~/%1` on my computer, kept up to date by "
+                         "[Crow Files](https://github.com/RobbieUK1/crow-files). "
+                         "Move a project there, not here: this page is rewritten.\n")
+              .arg(QDir(config.root).dirName());
+
+    std::function<void(const Group &, const QStringList &)> write = [&](const Group &g, const QStringList &path) {
+        QList<const Repo *> repos = g.repos;
+        std::sort(repos.begin(), repos.end(), [](const Repo *a, const Repo *b) {
+            return a->name.compare(b->name, Qt::CaseInsensitive) < 0;
+        });
+        if (!repos.isEmpty() || path.isEmpty()) {
+            for (const Repo *repo : repos) {
+                QStringList marks;
+                marks << (repo->isPrivate ? QStringLiteral("private") : QStringLiteral("public"));
+                if (repo->archived)
+                    marks << QStringLiteral("archived");
+                if (repo->fork)
+                    marks << QStringLiteral("fork");
+                md += QStringLiteral("- [%1](%2)").arg(escapeMarkdown(repo->name), repo->url);
+                if (!repo->description.trimmed().isEmpty())
+                    md += QStringLiteral(" — ") + escapeMarkdown(repo->description.trimmed());
+                md += QStringLiteral(" · *%1*\n").arg(marks.join(QStringLiteral(", ")));
+            }
+        }
+        for (auto it = g.children.begin(); it != g.children.end(); ++it) {
+            if (it.value().count() == 0)
+                continue;
+            const QString name = g.childNames.value(it.key());
+            const QStringList childPath = path + QStringList { name };
+            const int level = std::min<int>(childPath.size() + 1, 6);
+            if (!md.endsWith(QLatin1String("\n\n")))
+                md += QLatin1Char('\n');
+            md += QString(level, QLatin1Char('#')) + QLatin1Char(' ')
+                  + escapeMarkdown(childPath.join(QStringLiteral(" › ")));
+            const bool special = path.isEmpty() && (sameName(name, config.unsorted) || sameName(name, config.archive));
+            const QString topic = special ? QString() : topicFor(name);
+            if (!topic.isEmpty())
+                md += QStringLiteral(" · [on GitHub](%1&q=topic%3A%2)").arg(base, topic);
+            md += QStringLiteral("\n\n");
+            write(it.value(), childPath);
+        }
+    };
+    if (!top.repos.isEmpty())
+        md += QStringLiteral("\n## Not in a folder\n\n");
+    write(top, {});
+    return md;
+}
+
+} // namespace crow::github

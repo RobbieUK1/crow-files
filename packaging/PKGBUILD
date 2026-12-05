@@ -27,7 +27,8 @@ optdepends=('gvfs-smb: browse smb:// shares'
             'gvfs-gphoto2: cameras'
             'ffmpegthumbnailer: video thumbnails'
             'localsearch: full-text search'
-            'sushi: Space previews')
+            'sushi: Space previews'
+            'github-cli: GitHub projects in folders (crow-github)')
 makedepends=('cmake' 'ninja' 'git' 'tomlplusplus')
 source=()
 sha256sums=()

@@ -65,6 +65,18 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.RobbieUK1.CrowFiles.Thumbd.s
 install(DIRECTORY omarchy-plugin/ DESTINATION share/crow-files/omarchy-plugin)
 install(PROGRAMS packaging/crow-files-bar DESTINATION bin)
 
+# crow-github: GitHub projects kept in folders under ~/GitHub (phase 7).
+# Qt Core only; talks to GitHub through the gh command.
+add_library(crow_github_core STATIC
+    github/GithubProjects.cpp
+    github/GithubProjects.h
+)
+target_include_directories(crow_github_core PUBLIC github)
+target_link_libraries(crow_github_core PUBLIC crow_common Qt6::Core tomlplusplus::tomlplusplus)
+qt_add_executable(crow-github github/main.cpp)
+target_link_libraries(crow-github PRIVATE crow_github_core)
+install(TARGETS crow-github RUNTIME DESTINATION bin)
+
 # Test tool only: never installed.
 if(FUSE3_FOUND)
     add_executable(crow-slowfs tools/crow-slowfs.cpp)
@@ -91,6 +103,9 @@ if(OMANTA_BUILD_TESTS)
     target_link_libraries(tst_drivesource PRIVATE crow_thumbd_core)
     crow_test(tst_embeddedpreview)
     target_link_libraries(tst_embeddedpreview PRIVATE crow_thumbd_core)
+    crow_test(tst_github)
+    target_link_libraries(tst_github PRIVATE crow_github_core)
+    set_target_properties(tst_github PROPERTIES AUTOMOC ON)
     crow_test(tst_thumbd)
     target_link_libraries(tst_thumbd PRIVATE crow_thumbd_core)
     find_program(DBUS_RUN_SESSION dbus-run-session)

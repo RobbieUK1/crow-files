@@ -26,7 +26,7 @@ separately and never conflict with upstream merges.
 | `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
 | `README.md` | Crow Files header crediting omanta and 28allday, with links; the one-line installer at the very top, what Crow Files adds, and "Good to know"; omanta's README follows unchanged |
 | `packaging/omanta.desktop` | Launcher name "Crow Files" (file name and `Exec` unchanged) |
-| `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta |
+| `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta; `github-cli` optional (phase 7) |
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
 | `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts, a `CrowOverlay` and the resizable sidebar, as in `Main.qml`; sizes converted to size tokens |
 | `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |
