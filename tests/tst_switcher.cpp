@@ -29,6 +29,7 @@ private Q_SLOTS:
     void switchesTheFileChooserBothWays();
     void keepsAPortalsConfOfYourOwn();
     void leavesTheFileChooserWithoutThePortalFile();
+    void statusSeesALaterFileChooserLine(); // crow-files
 
 private:
     static bool settle(DefaultFileManager &manager);
@@ -372,6 +373,38 @@ void TestSwitcher::leavesTheFileChooserWithoutThePortalFile()
     QVERIFY(settle(manager));
     QVERIFY2(manager.isDefault(), qPrintable(manager.lastError()));
     QVERIFY(!QFile::exists(portalsConf()));
+}
+
+// crow-files: the portal takes the last FileChooser= in [preferred], so a
+// line another tool added below ours wins; status must say so, not "omanta".
+void TestSwitcher::statusSeesALaterFileChooserLine()
+{
+    DefaultFileManager manager;
+    QVERIFY(settle(manager));
+    manager.setDefault(true);
+    QVERIFY(settle(manager));
+
+    const auto chooserLine = [] {
+        QProcess script;
+        script.start(QStringLiteral(OMANTA_SWITCH_SCRIPT), { QStringLiteral("status") });
+        if (!script.waitForFinished(15000))
+            return QByteArray();
+        for (const QByteArray &line : script.readAllStandardOutput().split('\n')) {
+            if (line.startsWith("File chooser"))
+                return line;
+        }
+        return QByteArray();
+    };
+    QVERIFY2(chooserLine().contains(": omanta ("), chooserLine().constData());
+
+    {
+        QFile conf(portalsConf());
+        QVERIFY(conf.open(QIODevice::Append));
+        conf.write("org.freedesktop.impl.portal.FileChooser = other;gtk\n");
+    }
+    const QByteArray overridden = chooserLine();
+    QVERIFY2(overridden.contains(": other;gtk"), overridden.constData());
+    QVERIFY2(overridden.contains("overrides omanta's"), overridden.constData());
 }
 
 QTEST_MAIN(TestSwitcher)

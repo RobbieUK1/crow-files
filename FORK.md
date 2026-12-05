@@ -37,6 +37,8 @@ separately and never conflict with upstream merges.
 | `.gitignore` | Ignores makepkg output in `packaging/` |
 | `CMakeLists.txt` | One `add_subdirectory(crow)` line at the end, to build the fork's own code; `qml/Sizes.qml`, `qml/CrowOverlay.qml`, `qml/SidebarResizer.qml`, `qml/CrowMenus.qml`, `qml/MenuEditorDialog.qml`, `qml/CrowSidebarEditor.qml` and `qml/CrowPreferences.qml` added to the QML file list (Sizes as a singleton) |
 | `packaging/omanta.install` | One line after install: how to switch on `crow-thumbd` |
+| `packaging/bin/omanta-switch` | `status` reports the file chooser the portal will really use (`portal_chooser`: the last `FileChooser=` in `[preferred]`), and says when a later line overrides omanta's (also an upstream bug) |
+| `tests/tst_switcher.cpp` | `statusSeesALaterFileChooserLine` |
 | `src/Application.cpp` | "Is it a folder?" when opening windows goes through `crow::pathKind` (never waits long on Drive/NAS) |
 | `src/Platform.{h,cpp}` | `crowMenus` (menus.toml, `crow::MenuLayout`); `crowSidebar` (sidebar.toml, `crow::SidebarLayout`); `crowControl` (Preferences → Crow Files, `crow::CrowControl`); `crowBackup` (export/import, `crow::SettingsBackup`); `crowAppearance` (zoom and look settings, `crow::Appearance`) for `qml/Sizes.qml`; `isDir`, `exists`, `isNavigable` go through `crow::pathKind`; `sameFilesystem` answers Drive/NAS from the mount table; `crowStatus(location)` and `crowStatusRevision` for the sidebar indicators (from `crow::SidebarStatus`); `collisions` reads a Drive/NAS destination once instead of checking each pasted name |
 | `src/Location.cpp` | `parent()` worked out from the path text: `QDir::cdUp()` stat'ed the parent and froze the window on a dead mount (also an upstream bug) |

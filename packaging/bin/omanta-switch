@@ -176,6 +176,19 @@ portal_conf() {
     echo "$CONFIG_HOME/xdg-desktop-portal/${desktop,,}-portals.conf"
 }
 
+portal_chooser() {
+    # crow-files: the FileChooser backend the portal will actually use. It
+    # reads the file as a GKeyFile, where a key repeated in [preferred] takes
+    # its last value, so a line further down silently beats ours.
+    awk '
+        /^[[:space:]]*\[/ { section = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", section); next }
+        section == "[preferred]" && /^[[:space:]]*org\.freedesktop\.impl\.portal\.FileChooser[[:space:]]*=/ {
+            value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]+$/, "", value)
+        }
+        END { print value }
+    ' "$1"
+}
+
 restart_portal() {
     # The frontend reads portals.conf once, at start.
     systemctl --user try-restart xdg-desktop-portal.service >/dev/null 2>&1 || true
@@ -329,10 +342,16 @@ status() {
     else
         echo "FileManager1 activation : stock (Nautilus)"
     fi
-    local conf
+    local conf chooser=""
     conf="$(portal_conf)"
-    if [ -f "$conf" ] && grep -qxF -- "$PORTAL_LINE" "$conf"; then
+    # crow-files: report the line that wins, not just whether ours is there.
+    [ -f "$conf" ] && chooser="$(portal_chooser "$conf")"
+    if [ "$chooser" = omanta ]; then
         echo "File chooser            : omanta ($conf)"
+    elif [ -f "$conf" ] && grep -qxF -- "$PORTAL_LINE" "$conf"; then
+        echo "File chooser            : $chooser — a later FileChooser= line in $conf overrides omanta's; remove it"
+    elif [ -n "$chooser" ]; then
+        echo "File chooser            : $chooser ($conf)"
     elif [ -f "$PORTAL_FILE" ]; then
         echo "File chooser            : stock (GTK)"
     else
