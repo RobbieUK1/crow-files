@@ -430,9 +430,11 @@ Rectangle {
                     font.pixelSize: Sizes.text(11)
 
                     HoverHandler { id: crowBadgeHover }
-                    ToolTip.visible: crowBadgeHover.hovered && (crowBadge.status.tooltip || "") !== ""
+                    // Anywhere on the row, not only over the small mark.
+                    ToolTip.visible: (crowBadgeHover.hovered || rowMouse.containsMouse) && !row.held
+                                     && (crowBadge.status.tooltip || "") !== ""
                     ToolTip.text: crowBadge.status.tooltip || ""
-                    ToolTip.delay: 400
+                    ToolTip.delay: 600
                 }
 
                 Text {
