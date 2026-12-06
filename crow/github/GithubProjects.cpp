@@ -808,11 +808,23 @@ IndexOutcome updateIndex(const Config &config, const Account &account, const QSt
 
 namespace {
 
+// git, kept inside one project folder: if the folder isn't a working git
+// project, git must say so, never climb to a project above it (a folder
+// whose .git is broken would otherwise act on whatever contains it).
+void confineGit(QProcess &p, const QString &dir)
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("GIT_CEILING_DIRECTORIES"), QFileInfo(QDir::cleanPath(dir)).absolutePath());
+    p.setProcessEnvironment(env);
+}
+
 bool runQuiet(const QString &program, const QStringList &args, const QString &workDir, int timeoutMs,
               QByteArray *out, QString *error)
 {
     QProcess p;
     p.setWorkingDirectory(workDir);
+    if (program == QLatin1String("git"))
+        confineGit(p, workDir);
     p.start(program, args);
     if (!p.waitForStarted(5000)) {
         *error = QStringLiteral("%1 isn't installed").arg(program);
@@ -1262,6 +1274,7 @@ bool renameProject(const QString &dirIn, const QString &newName, RenameResult *r
         QString newOrigin = origin;
         newOrigin.replace(tail, QStringLiteral("\\1\\2/") + newRepo.section(QLatin1Char('/'), 1) + QStringLiteral("\\4"));
         QProcess git;
+        confineGit(git, dir);
         git.start(QStringLiteral("git"), { QStringLiteral("-C"), dir, QStringLiteral("remote"), QStringLiteral("set-url"),
                                            QStringLiteral("origin"), newOrigin });
         if (!git.waitForFinished(30000) || git.exitCode() != 0)

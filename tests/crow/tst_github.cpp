@@ -737,6 +737,30 @@ private Q_SLOTS:
         QVERIFY(error.contains(QStringLiteral("already has a project called fixed")));
         QCOMPARE(readStandIn(root + QStringLiteral("/Linux/broken")), QStringLiteral("me/broken"));   // untouched
     }
+
+    void gitNeverLeavesTheProject()
+    {
+        // A folder whose .git is broken, inside another git project: renaming
+        // or removing it must not touch the project around it.
+        QTemporaryDir tmp(QCoreApplication::applicationDirPath() + QStringLiteral("/tst_github-XXXXXX"));
+        qputenv("CROW_GH", makeFakeGh(tmp).toUtf8());
+        const QByteArray savedState = qgetenv("CROW_GITHUB_STATE");
+        qputenv("CROW_GITHUB_STATE", tmp.filePath(QStringLiteral("state.json")).toUtf8());
+        auto restore = qScopeGuard([&] { qputenv("CROW_GITHUB_STATE", savedState); });
+        const QString outer = tmp.filePath(QStringLiteral("outer"));
+        QDir().mkpath(outer);
+        QVERIFY(git(outer, { QStringLiteral("init"), QStringLiteral("--quiet") }));
+        QVERIFY(git(outer, { QStringLiteral("remote"), QStringLiteral("add"), QStringLiteral("origin"), QStringLiteral("https://github.com/me/outer.git") }));
+        const QString inner = outer + QStringLiteral("/GitHub/broken-copy");
+        makeClone(inner, QStringLiteral("https://github.com/me/inner.git"));   // .git holds only a config file
+        RenameResult r;
+        QString error;
+        QVERIFY(renameProject(inner, QStringLiteral("inner2"), &r, &error));   // renamed on GitHub…
+        QVERIFY(r.note.contains(QStringLiteral("couldn't update the download's link")));   // …but not here
+        QCOMPARE(originUrl(outer), QStringLiteral("https://github.com/me/outer.git"));   // the project around it: untouched
+        QVERIFY(!removeDownload(inner, &error));
+        QVERIFY(QFileInfo::exists(inner + QStringLiteral("/README.md")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestGithub)
