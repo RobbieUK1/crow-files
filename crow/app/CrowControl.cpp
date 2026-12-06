@@ -425,4 +425,25 @@ void CrowControl::setBarWidget(bool on)
     Q_EMIT barChanged();
 }
 
+QString CrowControl::version()
+{
+#ifdef CROW_VERSION
+    return QStringLiteral(CROW_VERSION);
+#else
+    return {};
+#endif
+}
+
+QString CrowControl::build()
+{
+#if defined(CROW_BUILD) && defined(CROW_COMMIT)
+    const QString number = QStringLiteral(CROW_BUILD), commit = QStringLiteral(CROW_COMMIT);
+    if (number.isEmpty())
+        return {};
+    return commit.isEmpty() ? tr("build %1").arg(number) : tr("build %1 · %2").arg(number, commit);
+#else
+    return {};
+#endif
+}
+
 } // namespace crow

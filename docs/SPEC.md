@@ -252,6 +252,10 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
 - **Pieces:** `crow-github` (Qt Core, no UI) in `crow/github/`, both a command (`status`, `fill`, `plan`, `index`) and, from step 2, a background service. Crow Files gets a GitHub sidebar section, a cloud mark on stand-ins, and right-click items (step 3).
 - **Existing copies:** downloaded projects elsewhere in the home folder are moved into `~/GitHub` one at a time, with the owner checking each, because some (build folders, tools that remember a path) need follow-up (step 4).
 
+## Version numbers
+
+Decided 2026-12-06 (the owner asked for a number in About). Crow Files has its own version, separate from omanta's: **MAJOR.PHASE**, set as `CROW_VERSION` in `crow/CMakeLists.txt`. It is 0.7 while phase 7 is built; the second number moves up when a phase starts, and 1.0 is for when the owner calls Crow Files finished. Each build also carries a build number (commits so far, always rising) and the commit. About shows "Version 0.7", "build 96 · abc1234" and "Based on omanta 0.1.33"; the package's version is `0.7.r96.abc1234`; `crow-thumbd --version` says 0.7. omanta's own number (the top-level `CMakeLists.txt`, `Qt.application.version`) stays as it is, for upstream merges.
+
 ## Configuration files
 
 | File | Holds | Owner |

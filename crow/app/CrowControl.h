@@ -39,6 +39,9 @@ class CrowControl : public QObject
     Q_PROPERTY(QString locationsPath READ locationsPath CONSTANT)
     // Phase 7: GitHub projects (GithubFeature.h).
     Q_PROPERTY(QObject *github READ github CONSTANT)
+    // Crow Files' own version ("0.7") and build ("build 95 · db56b22").
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QString build READ build CONSTANT)
 
 public:
     static CrowControl &instance();
@@ -56,6 +59,8 @@ public:
 
     // Asks the service for its status (Preferences does, while it's open).
     QObject *github() const;
+    static QString version();
+    static QString build();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setPaused(bool paused);
     Q_INVOKABLE void scanNow();

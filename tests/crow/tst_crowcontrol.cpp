@@ -7,6 +7,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -44,6 +45,16 @@ private:
                               "parallel_jobs = 2\n";
 
 private Q_SLOTS:
+    void versionAndBuild()
+    {
+        // Crow Files' own number (MAJOR.PHASE), not omanta's; the build is
+        // "build N · commit" when built from the git tree.
+        QVERIFY(QRegularExpression(QStringLiteral("^\\d+\\.\\d+$")).match(CrowControl::version()).hasMatch());
+        QVERIFY(CrowControl::version() != QLatin1String("0.1.33"));
+        const QString build = CrowControl::build();
+        QVERIFY2(build.isEmpty() || QRegularExpression(QStringLiteral("^build \\d+( · [0-9a-f]+)?$")).match(build).hasMatch(), qPrintable(build));
+    }
+
     void addKeepsEverythingElse()
     {
         QByteArray text = owners;

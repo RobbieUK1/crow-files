@@ -25,10 +25,10 @@ separately and never conflict with upstream merges.
 | `qml/Main.qml` (context menu) | Phase 4: every built-in context-menu item has `objectName: "crow:<id>"` and its text goes through `CrowMenus.label`; omanta's separators are marked `crow:|`; New Document joins the menu once (instead of being inserted/removed) and `CrowMenus.arrange` sets it aside when there are no templates; `onAboutToShow` ends with one `CrowMenus.arrange` call; `crowRunCommand`, a confirm dialog and a reload after `refresh = true` commands |
 | `qml/Main.qml` (GitHub) | Phase 7: GitHub downloads report in the status line (`flashText`), kept while the job runs |
 | `qml/Main.qml` | Window title ends in "— Crow Files"; sidebar header reads "Crow Files", with its centring padding capped so the longer name fits. Phase 3: `ApplicationWindow` instead of `Window` (passes the zoomed font to controls and dialogs); Ctrl +/−/0 zoom everything; the View options −/+ say "Smaller/Larger icons"; a `CrowOverlay`; the sidebar's width comes from `Sizes.sidebarWidth`, with a `SidebarResizer` on its edge, and the header's name hides when it doesn't fit; sizes converted to size tokens |
-| `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Based on omanta <version>", and credits 28allday with a link to their GitHub |
+| `qml/AboutDialog.qml` | About dialog shows "Crow Files", "Version <Crow Files version>", the build ("build N · commit"), "Based on omanta <version>", and credits 28allday with a link to their GitHub |
 | `README.md` | Crow Files header crediting omanta and 28allday, with links; the one-line installer at the very top, what Crow Files adds, and "Good to know"; omanta's README follows unchanged |
 | `packaging/omanta.desktop` | Launcher name "Crow Files" (file name and `Exec` unchanged) |
-| `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta; `github-cli` optional (phase 7) |
+| `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta; `github-cli` optional (phase 7); `pkgver` starts from Crow Files' own version (`CROW_VERSION` in `crow/CMakeLists.txt`), not omanta's |
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
 | `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts, a `CrowOverlay` and the resizable sidebar, as in `Main.qml`; sizes converted to size tokens |
 | `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |

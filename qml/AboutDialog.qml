@@ -43,6 +43,25 @@ Dialog {
         Text {
             textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
+            // crow-files: Crow Files' own version and build, then what it's based on.
+            text: qsTr("Version %1").arg(Platform.crowControl.version)
+            color: Colors.text
+            font.pixelSize: Sizes.text(13)
+        }
+
+        Text {
+            objectName: "crowAboutBuild"
+            textFormat: Text.PlainText
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: text !== ""
+            text: Platform.crowControl.build // crow-files
+            color: Colors.textDim
+            font.pixelSize: Sizes.text(11)
+        }
+
+        Text {
+            textFormat: Text.PlainText
+            anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Based on omanta %1").arg(Qt.application.version) // crow-files
             color: Colors.textDim
             font.pixelSize: Sizes.text(12)

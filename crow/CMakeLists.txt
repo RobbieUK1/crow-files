@@ -1,3 +1,20 @@
+# Crow Files' own version (spec: "Version numbers"): MAJOR.PHASE, plus a
+# build number (commits so far) and commit, as the package's pkgver shows.
+set(CROW_VERSION "0.7")
+set(CROW_BUILD "")
+set(CROW_COMMIT "")
+find_program(CROW_GIT git)
+if(CROW_GIT AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
+    execute_process(COMMAND "${CROW_GIT}" -C "${PROJECT_SOURCE_DIR}" rev-list --count HEAD
+                    OUTPUT_VARIABLE CROW_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND "${CROW_GIT}" -C "${PROJECT_SOURCE_DIR}" rev-parse --short HEAD
+                    OUTPUT_VARIABLE CROW_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    # A new commit configures again, so the number stays current.
+    if(EXISTS "${PROJECT_SOURCE_DIR}/.git/logs/HEAD")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/.git/logs/HEAD")
+    endif()
+endif()
+
 # crow-files: everything the fork adds is built from here. The top-level
 # CMakeLists.txt (omanta's) only has a one-line add_subdirectory hook.
 
@@ -48,7 +65,7 @@ target_link_libraries(crow_thumbd_core PUBLIC
     PkgConfig::GIO tomlplusplus::tomlplusplus Exiv2::exiv2lib)
 
 qt_add_executable(crow-thumbd thumbd/main.cpp)
-target_compile_definitions(crow-thumbd PRIVATE CROW_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(crow-thumbd PRIVATE CROW_VERSION="${CROW_VERSION}")
 target_link_libraries(crow-thumbd PRIVATE crow_thumbd_core)
 install(TARGETS crow-thumbd RUNTIME DESTINATION bin)
 
@@ -168,6 +185,9 @@ add_library(crow_app STATIC
     app/StallWatch.h
 )
 set_target_properties(crow_app PROPERTIES AUTOMOC ON)
+
+target_compile_definitions(crow_app PRIVATE
+    CROW_VERSION="${CROW_VERSION}" CROW_BUILD="${CROW_BUILD}" CROW_COMMIT="${CROW_COMMIT}")
 target_include_directories(crow_app PUBLIC app ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(crow_app PUBLIC crow_common crow_github_core Qt6::Quick Qt6::DBus PkgConfig::GIO tomlplusplus::tomlplusplus)
 target_link_libraries(omanta PRIVATE crow_app)

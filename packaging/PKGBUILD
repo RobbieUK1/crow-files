@@ -11,7 +11,7 @@
 # runtime claims the name only when free, so both coexist until cutover.
 
 pkgname=crow-files
-pkgver=0.1.33.r84.0275a87
+pkgver=0.1.33.r94.77ce55b
 pkgrel=1
 pkgdesc="Crow Files: personal fork of the omanta file manager for Omarchy"
 arch=('x86_64' 'aarch64')
@@ -37,7 +37,8 @@ _src() { realpath "$startdir/.."; }
 
 pkgver() {
     local base
-    base=$(sed -n 's/^project(omanta VERSION \([0-9.]*\).*/\1/p' "$(_src)/CMakeLists.txt")
+    # Crow Files' own version (crow/CMakeLists.txt), not omanta's.
+    base=$(sed -n 's/^set(CROW_VERSION "\([0-9.]*\)").*/\1/p' "$(_src)/crow/CMakeLists.txt")
     printf "%s.r%s.%s" "$base" \
         "$(git -C "$(_src)" rev-list --count HEAD)" "$(git -C "$(_src)" rev-parse --short HEAD)"
 }
