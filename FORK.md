@@ -19,6 +19,7 @@ separately and never conflict with upstream merges.
 | --- | --- |
 | `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off |
 | `qml/Main.qml` (menu editor) | Phase 4 step 3: an "Edit Menus…" item in the main menu, `openMenuEditor()` and one `MenuEditorDialog` |
+| `qml/Main.qml` (command confirm) | `crowRunCommand` takes an entry's own `confirmMessage` / `confirmButton` (GitHub's Make Public…); the dialog has objectName `crowCommandConfirm` for tests |
 | `qml/Main.qml` (sidebar editor) | Phase 5 step 3: an "Edit Sidebar…" item in the main menu, `openSidebarEditor()` and one `CrowSidebarEditor`; phase 6: Preferences' editor buttons open them |
 | `qml/Main.qml` (tab menu) | Phase 4 step 2: a right-click menu on tabs (omanta has none): `tabMenu` with New Tab, Reload, Copy Location, Close Other Tabs, Close Tabs to the Right, Close Tab, arranged by `CrowMenus`; the tab's MouseArea also takes the right button; `closeOtherTabs`, `closeTabsToRight`; the sidebar's `crowCommandRequested` goes to `crowRunCommand` |
 | `qml/Main.qml` (context menu) | Phase 4: every built-in context-menu item has `objectName: "crow:<id>"` and its text goes through `CrowMenus.label`; omanta's separators are marked `crow:|`; New Document joins the menu once (instead of being inserted/removed) and `CrowMenus.arrange` sets it aside when there are no templates; `onAboutToShow` ends with one `CrowMenus.arrange` call; `crowRunCommand`, a confirm dialog and a reload after `refresh = true` commands |

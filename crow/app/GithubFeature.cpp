@@ -75,11 +75,15 @@ void GithubFeature::readStatus()
         return;
     QPointer<GithubFeature> self(this);
     const QString file = github::SyncStatus::path();
-    QThreadPool::globalInstance()->start([self, file] {
+    const QString projectsFile = github::projectsCachePath();
+    QThreadPool::globalInstance()->start([self, file, projectsFile] {
         const github::SyncStatus status = github::SyncStatus::load(file);
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, status] {
-            if (self)
-                self->setSyncStatus(status);
+        const QHash<QString, github::ProjectInfo> projects = github::loadProjectsCache(projectsFile);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, status, projects] {
+            if (!self)
+                return;
+            self->m_projects = projects;
+            self->setSyncStatus(status);
         }, Qt::QueuedConnection);
     });
 }
@@ -284,6 +288,25 @@ QVariantList GithubFeature::menuEntries(const QString &menu, const MenuContext &
                      QStringLiteral("user-trash-symbolic"));
     if (context.items.size() == 1 && groups == 0)
         out << entry(QStringLiteral("github/open"), tr("Open on GitHub"), QStringLiteral("web-browser-symbolic"));
+    // Public / private: one project at a time, always confirmed. Known from
+    // the service's last look (no network here); not offered for archived ones.
+    if (context.items.size() == 1 && groups == 0) {
+        const auto it = m_projects.constFind(QDir::cleanPath(context.items.first().path));
+        if (it != m_projects.constEnd() && !it->archived) {
+            const QString name = QFileInfo(context.items.first().path).fileName();
+            QVariantMap e = it->isPrivate
+                ? entry(QStringLiteral("github/public"), tr("Make Public on GitHub…"), QStringLiteral("security-low-symbolic"))
+                : entry(QStringLiteral("github/private"), tr("Make Private on GitHub…"), QStringLiteral("security-high-symbolic"));
+            e.insert(QStringLiteral("confirm"), true);
+            e.insert(QStringLiteral("confirmButton"), it->isPrivate ? tr("Make Public") : tr("Make Private"));
+            e.insert(QStringLiteral("confirmMessage"), it->isPrivate
+                ? tr("Make “%1” public on GitHub?\n\nAnyone will be able to see its code and its whole history, "
+                     "including anything secret (passwords, keys) that was ever saved in it.\n\n%2").arg(name, it->url)
+                : tr("Make “%1” private on GitHub?\n\nOnly you will be able to see it. Its stars and watchers are "
+                     "removed, and links to it from elsewhere stop working for other people.\n\n%2").arg(name, it->url));
+            out << e;
+        }
+    }
     return out.size() > 1 ? out : QVariantList {};
 }
 
@@ -309,6 +332,10 @@ QString GithubFeature::run(const QString &key, const MenuContext &context)
         startJob(QStringList { QStringLiteral("download") } + paths, context.folder);
     else if (key == QLatin1String("github/remove"))
         startJob(QStringList { QStringLiteral("remove-download") } + paths, context.folder);
+    else if (key == QLatin1String("github/public") || key == QLatin1String("github/private"))
+        startJob({ QStringLiteral("visibility"), paths.first(),
+                   key == QLatin1String("github/public") ? QStringLiteral("public") : QStringLiteral("private") },
+                 context.folder);
     else
         return tr("That menu item has changed; open the menu again.");
     return {};
@@ -338,6 +365,7 @@ void GithubFeature::startJob(const QStringList &args, const QString &folder)
         Q_EMIT busyChanged();
         if (!finalLine.isEmpty())
             Q_EMIT message(finalLine);
+        readStatus();   // a visibility change shows in the next menu
         Q_EMIT jobFinished(folder);
     };
     connect(m_job, &QProcess::finished, this, [this, done] {

@@ -30,7 +30,7 @@ struct Config
 {
     QString root;                  // ~/GitHub
     QString unsorted = QStringLiteral("Unsorted");
-    QString archive = QStringLiteral("Archive");
+    QString archive = QStringLiteral("Archived");   // a folder of this name, at any level
     QString indexRepo = QStringLiteral("GitHub-Index");
     bool enabled = false;          // Preferences' switch: Crow Files' menus and the service
     QString error;                 // set when the file couldn't be used (defaults kept)
@@ -199,6 +199,25 @@ struct SyncStatus
     static SyncStatus load(const QString &file);
     bool save(const QString &file) const;
 };
+
+// What Crow Files' menus need to know about each project folder without
+// asking GitHub: written by the service after each look (and by
+// `visibility`), beside the state file. Keyed by the folder's path.
+struct ProjectInfo
+{
+    QString repo;
+    QString url;
+    bool isPrivate = false;
+    bool archived = false;
+};
+QString projectsCachePath();
+QHash<QString, ProjectInfo> loadProjectsCache(const QString &file);
+bool saveProjectsCache(const QString &file, const QHash<QString, ProjectInfo> &projects);
+QHash<QString, ProjectInfo> projectsFrom(const Tree &tree, const Account &account);
+
+// Makes a project public or private on GitHub. Refused for an archived
+// project (GitHub keeps those read-only).
+bool setVisibility(const QString &repo, bool makePublic, QString *error);
 
 // Sets `enabled` in github.toml, changing only that line (or adding it).
 bool setEnabled(const QString &file, bool enabled, QString *error);

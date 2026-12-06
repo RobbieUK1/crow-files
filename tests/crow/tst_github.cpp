@@ -236,6 +236,7 @@ private Q_SLOTS:
             repo(QStringLiteral("unsorted")),
             repo(QStringLiteral("retired"), { QStringLiteral("tools") }),
             repo(QStringLiteral("revived"), {}, true),
+            repo(QStringLiteral("old-driver"), { QStringLiteral("usb") }),
             repo(QStringLiteral("twice")),
             repo(QStringLiteral("starry")),
             repo(QStringLiteral("crowded"), [] { QStringList t; for (int i = 0; i < 20; ++i) t << QStringLiteral("t%1").arg(i); return t; }()),
@@ -246,8 +247,9 @@ private Q_SLOTS:
         makeStandIn(r + QStringLiteral("/Omarchy/moved"), QStringLiteral("me/moved"));
         makeStandIn(r + QStringLiteral("/Omarchy/filed"), QStringLiteral("me/filed"));
         makeStandIn(r + QStringLiteral("/Unsorted/unsorted"), QStringLiteral("ME/Unsorted"));   // GitHub names ignore case
-        makeStandIn(r + QStringLiteral("/Archive/Tools/retired"), QStringLiteral("me/retired"));
+        makeStandIn(r + QStringLiteral("/Archived/Tools/retired"), QStringLiteral("me/retired"));
         makeStandIn(r + QStringLiteral("/Tools/revived"), QStringLiteral("me/revived"));
+        makeStandIn(r + QStringLiteral("/Linux/Archived/old-driver"), QStringLiteral("me/old-driver"));   // inside a subject
         makeStandIn(r + QStringLiteral("/A/twice"), QStringLiteral("me/twice"));
         makeClone(r + QStringLiteral("/B/twice"), QStringLiteral("https://github.com/me/twice.git"));
         makeStandIn(r + QStringLiteral("/★★/starry"), QStringLiteral("me/starry"));
@@ -282,6 +284,12 @@ private Q_SLOTS:
 
         // Archive: archived, topics left as they were.
         c = changeFor(plan, QStringLiteral("retired"));
+        QVERIFY(c);
+        QCOMPARE(c->archived, std::optional<bool>(true));
+        QVERIFY(c->addTopics.isEmpty() && c->removeTopics.isEmpty());
+
+        // An Archived folder inside a subject archives too, topics left alone.
+        c = changeFor(plan, QStringLiteral("old-driver"));
         QVERIFY(c);
         QCOMPARE(c->archived, std::optional<bool>(true));
         QVERIFY(c->addTopics.isEmpty() && c->removeTopics.isEmpty());
@@ -322,9 +330,9 @@ private Q_SLOTS:
         const FillResult result = fill(config, plan, account);
         QCOMPARE(result.created.size(), 2);
         QCOMPARE(readStandIn(config.root + QStringLiteral("/Unsorted/one")), QStringLiteral("me/one"));
-        QCOMPARE(readStandIn(config.root + QStringLiteral("/Archive/old")), QStringLiteral("me/old"));
+        QCOMPARE(readStandIn(config.root + QStringLiteral("/Archived/old")), QStringLiteral("me/old"));
         QCOMPARE(result.problems.size(), 1);
-        QVERIFY(QFileInfo(config.root + QStringLiteral("/Archive")).isDir());
+        QVERIFY(QFileInfo(config.root + QStringLiteral("/Archived")).isDir());
         QVERIFY(QFile::exists(config.root + QStringLiteral("/Unsorted/taken/mine.txt")));
         QVERIFY(!QFile::exists(config.root + QStringLiteral("/Unsorted/taken/.crow-github")));
 
@@ -359,7 +367,7 @@ private Q_SLOTS:
         account.repos = { a, repo(QStringLiteral("loose")), repo(QStringLiteral("old"), {}, true), repo(QStringLiteral("wall")) };
         makeStandIn(config.root + QStringLiteral("/Omarchy/Bar widgets/snapkey"), QStringLiteral("me/snapkey"));
         makeStandIn(config.root + QStringLiteral("/loose"), QStringLiteral("me/loose"));
-        makeStandIn(config.root + QStringLiteral("/Archive/old"), QStringLiteral("me/old"));
+        makeStandIn(config.root + QStringLiteral("/Archived/old"), QStringLiteral("me/old"));
         makeStandIn(config.root + QStringLiteral("/Unsorted/wall"), QStringLiteral("me/wall"));
         makeClone(config.root + QStringLiteral("/omanta"), QStringLiteral("https://github.com/someone/omanta.git"));
         QDir().mkpath(config.root + QStringLiteral("/Empty"));
@@ -370,13 +378,13 @@ private Q_SLOTS:
         QVERIFY(md.contains(QStringLiteral("## Omarchy · [on GitHub](https://github.com/me?tab=repositories&q=topic%3Aomarchy)")));
         QVERIFY(md.contains(QStringLiteral("### Omarchy › Bar widgets · [on GitHub](https://github.com/me?tab=repositories&q=topic%3Abar-widgets)")));
         QVERIFY(md.contains(QStringLiteral("- [snapkey](https://github.com/me/snapkey) — Keys \\*and\\* \\[things\\] · *public*")));
-        QVERIFY(md.contains(QStringLiteral("## Archive\n\n- [old](https://github.com/me/old) · *private, archived*")));
+        QVERIFY(md.contains(QStringLiteral("## Archived\n\n- [old](https://github.com/me/old) · *private, archived*")));
         QVERIFY(md.contains(QStringLiteral("## Unsorted\n\n")));
         QVERIFY(!md.contains(QStringLiteral("omanta")));   // not the owner's
         QVERIFY(!md.contains(QStringLiteral("Empty")));
         QVERIFY(!md.contains(QStringLiteral("\n\n\n")));
         QVERIFY(md.contains(QStringLiteral("topic%3Aomarchy)\n\n### Omarchy")));
-        QVERIFY(md.indexOf(QStringLiteral("## Archive")) < md.indexOf(QStringLiteral("## Omarchy")));   // alphabetical
+        QVERIFY(md.indexOf(QStringLiteral("## Archived")) < md.indexOf(QStringLiteral("## Omarchy")));   // alphabetical
     }
 
     void fetchThroughGh()
@@ -431,7 +439,7 @@ private Q_SLOTS:
         };
         makeStandIn(r + QStringLiteral("/Android/Deprecated/vinyl"), QStringLiteral("me/vinyl"));
         makeStandIn(r + QStringLiteral("/Linux/moved"), QStringLiteral("me/moved"));
-        makeStandIn(r + QStringLiteral("/Archive/retired"), QStringLiteral("me/retired"));
+        makeStandIn(r + QStringLiteral("/Archived/retired"), QStringLiteral("me/retired"));
         makeStandIn(r + QStringLiteral("/Tools/revived"), QStringLiteral("me/revived"));
         makeStandIn(r + QStringLiteral("/Tools/broken"), QStringLiteral("me/broken"));
         const QString stateFile = tmp.filePath(QStringLiteral("state.json"));
@@ -638,6 +646,29 @@ private Q_SLOTS:
         QVERIFY(!moveIn(config, tmp.filePath(QStringLiteral("x/busy")), &target, &error));
         QVERIFY(error.contains(QStringLiteral("other things")));
         QVERIFY(QFileInfo::exists(tmp.filePath(QStringLiteral("x/busy/.git"))));
+    }
+
+    void visibility()
+    {
+        QTemporaryDir tmp;
+        qputenv("CROW_GH", makeFakeGh(tmp).toUtf8());
+        QString error;
+        QVERIFY2(setVisibility(QStringLiteral("me/secret"), true, &error), qPrintable(error));
+        QVERIFY(calls(tmp).contains(QStringLiteral("api -X PATCH repos/me/secret --input - {\"visibility\":\"public\"}")));
+        QFile::remove(tmp.filePath(QStringLiteral("calls.log")));
+        QVERIFY(setVisibility(QStringLiteral("me/secret"), false, &error));   // already private: nothing sent
+        QVERIFY(!calls(tmp).join('\n').contains(QStringLiteral("PATCH")));
+        QVERIFY(!setVisibility(QStringLiteral("me/frozen"), true, &error));
+        QVERIFY(error.contains(QStringLiteral("archived")));
+        QVERIFY(!calls(tmp).join('\n').contains(QStringLiteral("PATCH")));
+
+        const QString file = tmp.filePath(QStringLiteral("p.json"));
+        QHash<QString, ProjectInfo> projects { { QStringLiteral("/x/a"), ProjectInfo { QStringLiteral("me/a"), QStringLiteral("https://github.com/me/a"), true, false } } };
+        QVERIFY(saveProjectsCache(file, projects));
+        const auto back = loadProjectsCache(file);
+        QCOMPARE(back.size(), 1);
+        QCOMPARE(back.value(QStringLiteral("/x/a")).repo, QStringLiteral("me/a"));
+        QVERIFY(back.value(QStringLiteral("/x/a")).isPrivate);
     }
 };
 

@@ -158,6 +158,22 @@ private Q_SLOTS:
         QCOMPARE(labels(feature.menuEntries(f, context(group, { { a, QStringLiteral("project") }, { b, QStringLiteral("standin") } }))),
                  (QStringList { QStringLiteral("|"), QStringLiteral("Download from GitHub") }));
 
+        // Public / private, from the service's last look; always confirmed, with the link.
+        feature.setProjects({ { a, github::ProjectInfo { QStringLiteral("me/a"), QStringLiteral("https://github.com/me/a"), true, false } },
+                              { b, github::ProjectInfo { QStringLiteral("me/b"), QStringLiteral("https://github.com/me/b"), false, true } } });
+        const QVariantList withVis = feature.menuEntries(f, context(group, { { a, QStringLiteral("standin") } }));
+        QCOMPARE(labels(withVis).last(), QStringLiteral("Make Public on GitHub…"));
+        const QVariantMap pub = withVis.last().toMap();
+        QVERIFY(pub.value(QStringLiteral("confirm")).toBool());
+        QCOMPARE(pub.value(QStringLiteral("confirmButton")).toString(), QStringLiteral("Make Public"));
+        QVERIFY(pub.value(QStringLiteral("confirmMessage")).toString().contains(QStringLiteral("https://github.com/me/a")));
+        QVERIFY(!labels(feature.menuEntries(f, context(group, { { b, QStringLiteral("standin") } }))).join(QString()).contains(QStringLiteral("Make")));   // archived
+        feature.setProjects({ { a, github::ProjectInfo { QStringLiteral("me/a"), QStringLiteral("https://github.com/me/a"), false, false } } });
+        QCOMPARE(labels(feature.menuEntries(f, context(group, { { a, QStringLiteral("project") } }))).last(), QStringLiteral("Make Private on GitHub…"));
+        QCOMPARE(labels(feature.menuEntries(f, context(group, { { a, QStringLiteral("project") }, { b, QStringLiteral("project") } }))),
+                 (QStringList { QStringLiteral("|"), QStringLiteral("Remove Download (Keep on GitHub)") }));   // one at a time
+        feature.setProjects({});
+
         // Nothing outside the folder, on the folder itself, or on a file.
         QVERIFY(feature.menuEntries(f, context(QDir::homePath(), { { m_tmp.filePath(QStringLiteral("x")), QString() } })).isEmpty());
         QVERIFY(feature.menuEntries(f, context(m_tmp.path(), { { m_root, QString() } })).isEmpty());

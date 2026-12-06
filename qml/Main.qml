@@ -1068,9 +1068,13 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         if (entry.confirm) {
             crowCommandConfirm.entry = entry;
             crowCommandConfirm.context = context;
-            crowCommandConfirm.message = entry.count > 0
+            // crow-files: an entry may bring its own question and button (GitHub's Make Public…).
+            crowCommandConfirm.message = entry.confirmMessage
+                ? entry.confirmMessage
+                : entry.count > 0
                 ? qsTr("Run “%1” on %n item(s)?", "", entry.count).arg(entry.label)
                 : qsTr("Run “%1”?").arg(entry.label);
+            crowCommandConfirm.confirmText = entry.confirmButton || qsTr("Run");
             crowCommandConfirm.open();
             return;
         }
@@ -1081,6 +1085,7 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
 
     ConfirmDialog {
         id: crowCommandConfirm
+        objectName: "crowCommandConfirm"
         property var entry: null
         property var context: ({})
         confirmText: qsTr("Run")

@@ -65,8 +65,13 @@ public:
     // The sidebar's mark for the GitHub folder (as SidebarStatus::info):
     // { level ("ok" / "offline" / "busy"), badge, tooltip }; empty when off.
     QVariantMap statusInfo() const;
+    // Reads the service's notes again (off the UI thread): its last look and
+    // the project list the menus use. Every 30 s, and after each job.
+    Q_INVOKABLE void readStatus();
     // For tests: take a status as if just read.
     void setSyncStatus(const github::SyncStatus &status);
+    // For tests: take the service's project list as if just read.
+    void setProjects(const QHash<QString, github::ProjectInfo> &projects) { m_projects = projects; }
 
 Q_SIGNALS:
     void changed();
@@ -91,10 +96,10 @@ private:
     QString m_problem;
     QProcess *m_job = nullptr;
     QString m_lastLine;
-    void readStatus();
     QTimer m_statusTimer;
     github::SyncStatus m_status;
     bool m_statusRead = false;
+    QHash<QString, github::ProjectInfo> m_projects;   // by folder path
 };
 
 } // namespace crow

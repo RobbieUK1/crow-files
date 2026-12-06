@@ -56,6 +56,8 @@ void usage(QTextStream &s)
          "  move-in FOLDER…\n"
          "           move copies of your projects made elsewhere into the folder,\n"
          "           each in place of its stand-in (as they are, nothing lost)\n"
+         "  visibility FOLDER public|private\n"
+         "           make a project public or private on GitHub\n"
          "  open FOLDER\n"
          "           open the project's page on GitHub\n\n"
          "Settings: " << configPath() << "\n";
@@ -146,6 +148,7 @@ bool syncOnce(bool quietWhenNothing, bool needsSwitch = false)
         status.problem = QStringLiteral("index page: ") + error;
     status.needsLook = int(plan.problems.size());
     status.save(SyncStatus::path());
+    saveProjectsCache(projectsCachePath(), projectsFrom(tree, account));
     if (applied.done.isEmpty() && applied.failed.isEmpty() && !quietWhenNothing)
         out() << now() << " nothing to change on GitHub\n";
     return true;
@@ -214,15 +217,21 @@ int main(int argc, char **argv)
     const QStringList commands { QStringLiteral("status"), QStringLiteral("fill"), QStringLiteral("plan"),
                                  QStringLiteral("index"), QStringLiteral("apply"), QStringLiteral("watch"),
                                  QStringLiteral("download"), QStringLiteral("remove-download"), QStringLiteral("open"),
-                                 QStringLiteral("move-in") };
+                                 QStringLiteral("move-in"), QStringLiteral("visibility") };
     if (command == QLatin1String("--help") || command == QLatin1String("-h")) {
         usage(out());
         return 0;
     }
     const bool takesFolders = command == QLatin1String("download") || command == QLatin1String("remove-download")
                               || command == QLatin1String("move-in");
-    const int allowed = command == QLatin1String("apply") || command == QLatin1String("open") ? 2 : takesFolders ? INT_MAX : 1;
+    const int allowed = command == QLatin1String("apply") || command == QLatin1String("open") ? 2
+                        : command == QLatin1String("visibility") ? 3 : takesFolders ? INT_MAX : 1;
     const int needed = takesFolders || command == QLatin1String("open") ? 2 : 1;
+    if (command == QLatin1String("visibility")
+        && (args.size() != 3 || (args.at(2) != QLatin1String("public") && args.at(2) != QLatin1String("private")))) {
+        usage(err());
+        return 2;
+    }
     if (!commands.contains(command) || args.size() > allowed || args.size() < needed) {
         if (!command.isEmpty())
             err() << "crow-github: unknown command \"" << args.join(QLatin1Char(' ')) << "\"\n\n";
@@ -285,6 +294,33 @@ int main(int argc, char **argv)
         else
             out() << "Downloaded " << done << " of " << targets.size() << ". Couldn't download " << failed.join(QStringLiteral("; ")) << ".\n";
         return failed.isEmpty() ? 0 : 1;
+    }
+
+    if (command == QLatin1String("visibility")) {
+        const QString dir = QDir::cleanPath(QFileInfo(args.at(1)).absoluteFilePath());
+        const QString url = projectUrl(dir);
+        if (url.isEmpty()) {
+            err() << "crow-github: " << args.at(1) << " isn't a GitHub project folder\n";
+            return 1;
+        }
+        const QString repo = url.mid(QStringLiteral("https://github.com/").size());
+        const bool makePublic = args.at(2) == QLatin1String("public");
+        const QString name = repo.section(QLatin1Char('/'), 1);
+        out() << (makePublic ? "Making " : "Making ") << name << (makePublic ? " public…\n" : " private…\n");
+        out().flush();
+        QString error;
+        if (!setVisibility(repo, makePublic, &error)) {
+            out() << "Couldn't change " << name << ": " << error << "\n";
+            return 1;
+        }
+        // The menus see the change at once, without waiting for the service.
+        QHash<QString, ProjectInfo> cache = loadProjectsCache(projectsCachePath());
+        ProjectInfo info = cache.value(dir, ProjectInfo { repo, url, !makePublic, false });
+        info.isPrivate = !makePublic;
+        cache.insert(dir, info);
+        saveProjectsCache(projectsCachePath(), cache);
+        out() << name << " is now " << (makePublic ? "public: " : "private: ") << url << "\n";
+        return 0;
     }
 
     if (command == QLatin1String("move-in")) {

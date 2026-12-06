@@ -1763,6 +1763,48 @@ void TestQmlViews::crowGithubDownloadFromTheMenu()
     QVERIFY(!QFile::exists(standIn + QStringLiteral("/.crow-github")));
     QVERIFY(QMetaObject::invokeMethod(tab, "selectAll"));
     QTRY_COMPARE(kind(), QStringLiteral("project"));
+
+    // Make Public: offered from the service's notes, and only ever after a
+    // question that names the project and gives its link.
+    {
+        const QString cache = QFileInfo(qEnvironmentVariable("CROW_GITHUB_STATE")).absolutePath()
+                              + QStringLiteral("/github-projects.json");
+        QFile f(cache);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"" + QDir::cleanPath(standIn).toUtf8()
+                + "\":{\"repo\":\"me/proj\",\"url\":\"https://github.com/me/proj\",\"private\":true,\"archived\":false}}");
+    }
+    auto removeCache = qScopeGuard([] {
+        QFile::remove(QFileInfo(qEnvironmentVariable("CROW_GITHUB_STATE")).absolutePath() + QStringLiteral("/github-projects.json"));
+    });
+    QVERIFY(QMetaObject::invokeMethod(github, "readStatus"));
+    QQuickItem *makePublic = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(([&] {
+        QMetaObject::invokeMethod(menu, "close");
+        QMetaObject::invokeMethod(menu, "popup");
+        for (int i = 0; i < menu->property("count").toInt(); ++i) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+            if (item && item->property("text").toString() == QStringLiteral("Make Public on GitHub…"))
+                makePublic = item;
+        }
+        return makePublic != nullptr;
+    }()), 5000);
+    QObject *confirm = nullptr;
+    for (QObject *child : window->findChildren<QObject *>())
+        if (child->objectName() == QLatin1String("crowCommandConfirm"))
+            confirm = child;
+    QVERIFY(confirm);
+    QFile::remove(tree.filePath("calls.log"));
+    QVERIFY(QMetaObject::invokeMethod(makePublic, "click"));
+    QTRY_VERIFY(confirm->property("opened").toBool());
+    QVERIFY(confirm->property("message").toString().contains(QStringLiteral("https://github.com/me/proj")));
+    QCOMPARE(confirm->property("confirmText").toString(), QStringLiteral("Make Public"));
+    QVERIFY(QMetaObject::invokeMethod(confirm, "close"));
+    QTRY_VERIFY(!confirm->property("opened").toBool());
+    QTest::qWait(300);
+    QVERIFY(!QFile::exists(tree.filePath("calls.log")));   // cancelled: nothing sent
+
     qunsetenv("CROW_GH");
     qunsetenv("FAKE_GH_BARE");
     qunsetenv("CROW_GITHUB_BIN");

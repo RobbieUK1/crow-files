@@ -421,9 +421,13 @@ bool State::save(const QString &file, QString *error) const
 
 namespace {
 
+// In a folder with the archive name, at any level ("Linux/Archived").
 bool inArchive(const Config &config, const QStringList &groups)
 {
-    return !groups.isEmpty() && sameName(groups.first(), config.archive);
+    for (const QString &g : groups)
+        if (sameName(g, config.archive))
+            return true;
+    return false;
 }
 
 // The topics a project's folders give, or nullopt (with a problem) if one gives none.
@@ -433,7 +437,7 @@ std::optional<QStringList> folderTopics(const Config &config, const Placed &plac
     QStringList topics;
     for (int i = 0; i < placed.groups.size(); ++i) {
         const QString &group = placed.groups.at(i);
-        if (i == 0 && (sameName(group, config.unsorted) || sameName(group, config.archive)))
+        if ((i == 0 && sameName(group, config.unsorted)) || sameName(group, config.archive))
             continue;
         const QString topic = topicFor(group);
         if (topic.isEmpty()) {
@@ -539,9 +543,8 @@ FillResult fill(const Config &config, const Plan &plan, const Account &account)
 {
     FillResult result;
     // Both special folders exist from the start, so there is somewhere to drag to.
-    for (const QString &special : { config.unsorted, config.archive })
-        if (!QDir().mkpath(config.root + QLatin1Char('/') + special))
-            result.problems << QStringLiteral("couldn't make %1").arg(special);
+    if (!QDir().mkpath(config.root + QLatin1Char('/') + config.unsorted))
+        result.problems << QStringLiteral("couldn't make %1").arg(config.unsorted);
     for (const QString &fullName : plan.missing) {
         const Repo *repo = account.find(fullName);
         if (!repo)
@@ -656,7 +659,7 @@ QString indexMarkdown(const Config &config, const Tree &tree, const Account &acc
                 md += QLatin1Char('\n');
             md += QString(level, QLatin1Char('#')) + QLatin1Char(' ')
                   + escapeMarkdown(childPath.join(QStringLiteral(" › ")));
-            const bool special = path.isEmpty() && (sameName(name, config.unsorted) || sameName(name, config.archive));
+            const bool special = (path.isEmpty() && sameName(name, config.unsorted)) || sameName(name, config.archive);
             const QString topic = special ? QString() : topicFor(name);
             if (!topic.isEmpty())
                 md += QStringLiteral(" · [on GitHub](%1&q=topic%3A%2)").arg(base, topic);
@@ -1054,7 +1057,7 @@ bool setEnabled(const QString &file, bool enabled, QString *error)
     } else {
         if (text.isEmpty())
             text = QStringLiteral("# Crow Files: GitHub projects (Preferences → Crow Files → GitHub Projects).\n"
-                                  "# root = \"~/GitHub\"\n# unsorted = \"Unsorted\"\n# archive = \"Archive\"\n"
+                                  "# root = \"~/GitHub\"\n# unsorted = \"Unsorted\"\n# archive = \"Archived\"\n"
                                   "# index_repo = \"GitHub-Index\"\n");
         if (!text.endsWith(QLatin1Char('\n')))
             text += QLatin1Char('\n');
@@ -1122,6 +1125,80 @@ bool SyncStatus::save(const QString &file) const
         { QStringLiteral("needsLook"), needsLook },
     }).toJson());
     return f.commit();
+}
+
+// --- Visibility, and what the menus know ------------------------------------
+
+QString projectsCachePath()
+{
+    return QFileInfo(statePath()).absolutePath() + QStringLiteral("/github-projects.json");
+}
+
+QHash<QString, ProjectInfo> loadProjectsCache(const QString &file)
+{
+    QHash<QString, ProjectInfo> out;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return out;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        const QJsonObject p = it.value().toObject();
+        ProjectInfo info;
+        info.repo = p.value(QLatin1String("repo")).toString();
+        info.url = p.value(QLatin1String("url")).toString();
+        info.isPrivate = p.value(QLatin1String("private")).toBool();
+        info.archived = p.value(QLatin1String("archived")).toBool();
+        out.insert(it.key(), info);
+    }
+    return out;
+}
+
+bool saveProjectsCache(const QString &file, const QHash<QString, ProjectInfo> &projects)
+{
+    QJsonObject o;
+    for (auto it = projects.begin(); it != projects.end(); ++it)
+        o.insert(it.key(), QJsonObject {
+            { QStringLiteral("repo"), it->repo },
+            { QStringLiteral("url"), it->url },
+            { QStringLiteral("private"), it->isPrivate },
+            { QStringLiteral("archived"), it->archived },
+        });
+    QDir().mkpath(QFileInfo(file).absolutePath());
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    return f.commit();
+}
+
+QHash<QString, ProjectInfo> projectsFrom(const Tree &tree, const Account &account)
+{
+    QHash<QString, ProjectInfo> out;
+    for (const Placed &p : tree.projects) {
+        const Repo *repo = p.repo.isEmpty() ? nullptr : account.find(p.repo);
+        if (!repo)
+            continue;
+        out.insert(QDir::cleanPath(p.path), ProjectInfo { repo->fullName, repo->url, repo->isPrivate, repo->archived });
+    }
+    return out;
+}
+
+bool setVisibility(const QString &repo, bool makePublic, QString *error)
+{
+    QByteArray out;
+    if (!ghApi(QStringLiteral("GET"), QStringLiteral("repos/") + repo, {}, &out, error))
+        return false;
+    const QJsonObject current = QJsonDocument::fromJson(out).object();
+    if (current.value(QLatin1String("archived")).toBool()) {
+        *error = QStringLiteral("%1 is archived, and GitHub keeps archived projects as they are: move it out of Archived first")
+                     .arg(repo.section(QLatin1Char('/'), 1));
+        return false;
+    }
+    if (current.value(QLatin1String("private")).toBool() == !makePublic)
+        return true;   // already so
+    return ghApi(QStringLiteral("PATCH"), QStringLiteral("repos/") + repo,
+                 { { QStringLiteral("visibility"), makePublic ? QStringLiteral("public") : QStringLiteral("private") } },
+                 &out, error);
 }
 
 } // namespace crow::github
