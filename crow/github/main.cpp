@@ -53,6 +53,9 @@ void usage(QTextStream &s)
          "  remove-download FOLDER…\n"
          "           turn downloaded projects back into stand-ins (the copy goes\n"
          "           to the trash; refused if anything isn't on GitHub yet)\n"
+         "  move-in FOLDER…\n"
+         "           move copies of your projects made elsewhere into the folder,\n"
+         "           each in place of its stand-in (as they are, nothing lost)\n"
          "  open FOLDER\n"
          "           open the project's page on GitHub\n\n"
          "Settings: " << configPath() << "\n";
@@ -210,12 +213,14 @@ int main(int argc, char **argv)
     const QString command = args.value(0);
     const QStringList commands { QStringLiteral("status"), QStringLiteral("fill"), QStringLiteral("plan"),
                                  QStringLiteral("index"), QStringLiteral("apply"), QStringLiteral("watch"),
-                                 QStringLiteral("download"), QStringLiteral("remove-download"), QStringLiteral("open") };
+                                 QStringLiteral("download"), QStringLiteral("remove-download"), QStringLiteral("open"),
+                                 QStringLiteral("move-in") };
     if (command == QLatin1String("--help") || command == QLatin1String("-h")) {
         usage(out());
         return 0;
     }
-    const bool takesFolders = command == QLatin1String("download") || command == QLatin1String("remove-download");
+    const bool takesFolders = command == QLatin1String("download") || command == QLatin1String("remove-download")
+                              || command == QLatin1String("move-in");
     const int allowed = command == QLatin1String("apply") || command == QLatin1String("open") ? 2 : takesFolders ? INT_MAX : 1;
     const int needed = takesFolders || command == QLatin1String("open") ? 2 : 1;
     if (!commands.contains(command) || args.size() > allowed || args.size() < needed) {
@@ -280,6 +285,26 @@ int main(int argc, char **argv)
         else
             out() << "Downloaded " << done << " of " << targets.size() << ". Couldn't download " << failed.join(QStringLiteral("; ")) << ".\n";
         return failed.isEmpty() ? 0 : 1;
+    }
+
+    if (command == QLatin1String("move-in")) {
+        const Config config = Config::load(configPath());
+        if (!config.error.isEmpty()) {
+            err() << "crow-github: " << config.error << "\n";
+            return 1;
+        }
+        bool ok = true;
+        for (const QString &arg : args.mid(1)) {
+            QString target, error;
+            if (moveIn(config, arg, &target, &error)) {
+                out() << "Moved " << QDir::cleanPath(QFileInfo(arg).absoluteFilePath()) << " to "
+                      << QDir(config.root).dirName() << "/" << QDir(config.root).relativeFilePath(target) << "\n";
+            } else {
+                err() << "Not moved: " << error << "\n";
+                ok = false;
+            }
+        }
+        return ok ? 0 : 1;
     }
 
     if (command == QLatin1String("remove-download")) {

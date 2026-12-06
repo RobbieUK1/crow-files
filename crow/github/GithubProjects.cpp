@@ -15,6 +15,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QStorageInfo>
 
 #include <algorithm>
 #include <functional>
@@ -964,6 +965,67 @@ bool removeDownload(const QString &clone, QString *error)
         *error = QStringLiteral("the copy is in the trash, but the stand-in couldn't be made (run: crow-github fill)");
         return false;
     }
+    return true;
+}
+
+bool moveIn(const Config &config, const QString &copy, QString *target, QString *error)
+{
+    const QString from = QDir::cleanPath(QFileInfo(copy).absoluteFilePath());
+    const QString root = QDir::cleanPath(config.root);
+    const QString name = QFileInfo(from).fileName();
+    if (!QFileInfo(from + QStringLiteral("/.git")).exists()) {
+        *error = QStringLiteral("%1 isn't a downloaded project").arg(name);
+        return false;
+    }
+    if (from == root || from.startsWith(root + QLatin1Char('/')) || root.startsWith(from + QLatin1Char('/'))) {
+        *error = QStringLiteral("%1 is already in %2").arg(name, QDir(root).dirName());
+        return false;
+    }
+    const QString repo = repoFromUrl(originUrl(from));
+    if (repo.isEmpty()) {
+        *error = QStringLiteral("%1 doesn't come from GitHub").arg(name);
+        return false;
+    }
+    const Tree tree = scan(config);
+    QString standIn;
+    for (const Placed &p : tree.projects) {
+        if (!sameName(p.repo, repo))
+            continue;
+        if (p.kind == FolderKind::Clone) {
+            *error = QStringLiteral("%1 already has a downloaded copy in %2: %3")
+                         .arg(repo, QDir(root).dirName(), QDir(root).relativeFilePath(p.path));
+            return false;
+        }
+        standIn = p.path;
+    }
+    if (standIn.isEmpty()) {
+        *error = QStringLiteral("%1 has no stand-in in %2 (run: crow-github fill)").arg(repo, QDir(root).dirName());
+        return false;
+    }
+    if (QDir(standIn).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)
+        != QStringList { QLatin1String(kStandInFile) }) {
+        *error = QStringLiteral("the stand-in %1 has other things in it, so it was left alone").arg(QDir(root).relativeFilePath(standIn));
+        return false;
+    }
+    // A rename only: never a copy-and-delete of someone's work.
+    if (QStorageInfo(from).device() != QStorageInfo(standIn).device()) {
+        *error = QStringLiteral("%1 is on a different disk from %2; moving it would mean copying it").arg(name, QDir(root).dirName());
+        return false;
+    }
+    const QFileInfo place(standIn);
+    const QString aside = place.absolutePath() + QStringLiteral("/.") + place.fileName() + QStringLiteral(".crow-standin");
+    QDir(aside).removeRecursively();
+    if (!QDir().rename(standIn, aside)) {
+        *error = QStringLiteral("couldn't move the stand-in aside");
+        return false;
+    }
+    if (!QDir().rename(from, standIn)) {
+        QDir().rename(aside, standIn);
+        *error = QStringLiteral("couldn't move %1 (nothing was changed)").arg(name);
+        return false;
+    }
+    QDir(aside).removeRecursively();
+    *target = standIn;
     return true;
 }
 

@@ -177,6 +177,12 @@ bool download(const QString &standIn, QString *error, int timeoutMs = 30 * 60 * 
 // changes, commits not pushed, stashes.
 bool removeDownload(const QString &clone, QString *error);
 
+// Moves a copy of a project made elsewhere into the GitHub folder, in place
+// of its stand-in (step 4). The whole folder moves as it is, with anything
+// in it not yet on GitHub; only on the same disk (a rename, nothing copied).
+// On success *target is where it now lives.
+bool moveIn(const Config &config, const QString &copy, QString *target, QString *error);
+
 // "https://github.com/owner/name" for a stand-in or a downloaded project.
 QString projectUrl(const QString &dir);
 

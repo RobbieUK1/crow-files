@@ -599,6 +599,46 @@ private Q_SLOTS:
         writeFile(file, "root = [\n");
         QVERIFY(!setEnabled(file, true, &error));   // a broken file is never overwritten
     }
+
+    void moveInReplacesTheStandIn()
+    {
+        QTemporaryDir tmp(QCoreApplication::applicationDirPath() + QStringLiteral("/tst_github-XXXXXX"));
+        Config config = Config::defaults();
+        config.root = tmp.filePath(QStringLiteral("GitHub"));
+        const QString standIn = config.root + QStringLiteral("/Omarchy/Themes/theme");
+        makeStandIn(standIn, QStringLiteral("me/theme"));
+        const QString copy = tmp.filePath(QStringLiteral("elsewhere/my-theme"));   // any folder name
+        makeClone(copy, QStringLiteral("git@github.com:me/theme.git"));
+        writeFile(copy + QStringLiteral("/unsaved.txt"), "work in progress\n");
+        QString target, error;
+
+        QVERIFY2(moveIn(config, copy, &target, &error), qPrintable(error));
+        QCOMPARE(target, standIn);
+        QVERIFY(!QFileInfo::exists(copy));
+        QVERIFY(QFile::exists(standIn + QStringLiteral("/unsaved.txt")));   // moved as it was
+        QVERIFY(!QFile::exists(standIn + QStringLiteral("/.crow-github")));
+        QCOMPARE(QDir(config.root + QStringLiteral("/Omarchy/Themes")).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList { QStringLiteral("theme") });
+
+        // A second copy of the same project: refused.
+        makeClone(tmp.filePath(QStringLiteral("other/theme")), QStringLiteral("https://github.com/me/theme"));
+        QVERIFY(!moveIn(config, tmp.filePath(QStringLiteral("other/theme")), &target, &error));
+        QVERIFY(error.contains(QStringLiteral("already has a downloaded copy")));
+        // No stand-in, not from GitHub, already inside, a stand-in holding files: refused, nothing moved.
+        makeClone(tmp.filePath(QStringLiteral("x/unknown")), QStringLiteral("https://github.com/me/unknown"));
+        QVERIFY(!moveIn(config, tmp.filePath(QStringLiteral("x/unknown")), &target, &error));
+        QVERIFY(error.contains(QStringLiteral("no stand-in")));
+        makeClone(tmp.filePath(QStringLiteral("x/local")), QStringLiteral("/srv/git/local.git"));
+        QVERIFY(!moveIn(config, tmp.filePath(QStringLiteral("x/local")), &target, &error));
+        QVERIFY(!moveIn(config, standIn, &target, &error));
+        QVERIFY(error.contains(QStringLiteral("already in")));
+        makeStandIn(config.root + QStringLiteral("/Unsorted/busy"), QStringLiteral("me/busy"));
+        writeFile(config.root + QStringLiteral("/Unsorted/busy/notes.txt"), "mine\n");
+        makeClone(tmp.filePath(QStringLiteral("x/busy")), QStringLiteral("https://github.com/me/busy"));
+        QVERIFY(!moveIn(config, tmp.filePath(QStringLiteral("x/busy")), &target, &error));
+        QVERIFY(error.contains(QStringLiteral("other things")));
+        QVERIFY(QFileInfo::exists(tmp.filePath(QStringLiteral("x/busy/.git"))));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestGithub)
