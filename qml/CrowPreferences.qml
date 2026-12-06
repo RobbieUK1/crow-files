@@ -417,4 +417,28 @@ Column {
         text: root.control && root.control.problem !== "" && root.control.problem !== root.watchProblem
               ? root.control.problem : ""
     }
+
+    // ---- GitHub projects (phase 7) -------------------------------------------------
+
+    Title { text: qsTr("GitHub Projects") }
+
+    CrowRow {
+        readonly property QtObject github: root.control ? root.control.github : null
+        label: qsTr("Keep GitHub Projects in Folders")
+        note: !github ? ""
+            : !github.available ? qsTr("Needs the GitHub command-line tool (github-cli), signed in with “gh auth login”.")
+            : qsTr("Your projects appear in %1, where you file them in folders. Moves show on GitHub as topics, "
+                   + "and on a private GitHub-Index page. Right-click a folder there to download it.").arg(github.root)
+        CrowSwitch {
+            objectName: "crowGithubSwitch"
+            checked: parent.parent.github ? parent.parent.github.enabled : false
+            enabled: parent.parent.github !== null && parent.parent.github.available
+            onToggled: parent.parent.github.setEnabled(checked)
+        }
+    }
+    Caption {
+        visible: text !== ""
+        color: Colors.error
+        text: root.control && root.control.github ? root.control.github.problem : ""
+    }
 }

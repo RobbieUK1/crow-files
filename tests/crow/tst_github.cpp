@@ -4,8 +4,10 @@
 
 #include "GithubProjects.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -75,6 +77,31 @@ QStringList calls(const QTemporaryDir &tmp)
     if (!f.open(QIODevice::ReadOnly))
         return {};
     return QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+}
+
+
+bool git(const QString &dir, const QStringList &args)
+{
+    QProcess p;
+    p.setWorkingDirectory(dir);
+    p.start(QStringLiteral("git"), QStringList { QStringLiteral("-c"), QStringLiteral("user.name=t"),
+                                                 QStringLiteral("-c"), QStringLiteral("user.email=t@t") } + args);
+    return p.waitForFinished(30000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+// A local project with one commit, to stand in for one on GitHub.
+QString makeBare(const QTemporaryDir &tmp)
+{
+    const QString work = tmp.filePath(QStringLiteral("seed"));
+    const QString bare = tmp.filePath(QStringLiteral("remote.git"));
+    QDir().mkpath(work);
+    writeFile(work + QStringLiteral("/main.c"), "int main(void) { return 0; }\n");
+    if (!git(work, { QStringLiteral("init"), QStringLiteral("--quiet"), QStringLiteral("-b"), QStringLiteral("main") })
+        || !git(work, { QStringLiteral("add"), QStringLiteral(".") })
+        || !git(work, { QStringLiteral("commit"), QStringLiteral("--quiet"), QStringLiteral("-m"), QStringLiteral("first") })
+        || !git(tmp.path(), { QStringLiteral("clone"), QStringLiteral("--quiet"), QStringLiteral("--bare"), work, bare }))
+        qFatal("couldn't make the test project");
+    return bare;
 }
 
 } // namespace
@@ -473,6 +500,104 @@ private Q_SLOTS:
         QVERIFY(error.contains(QStringLiteral("isn't private")));
         QVERIFY(!calls(tmp).last().contains(QStringLiteral("PUT")));
         qunsetenv("CROW_GH");
+    }
+
+    void standInsUnderAFolder()
+    {
+        QTemporaryDir tmp;
+        const QString r = tmp.filePath(QStringLiteral("GitHub"));
+        makeStandIn(r + QStringLiteral("/Omarchy/b"), QStringLiteral("me/b"));
+        makeStandIn(r + QStringLiteral("/Omarchy/Themes/a"), QStringLiteral("me/a"));
+        makeClone(r + QStringLiteral("/Omarchy/c"), QStringLiteral("https://github.com/me/c"));
+        makeStandIn(r + QStringLiteral("/Omarchy/c/inside"), QStringLiteral("me/inside"));   // not inside projects
+        makeStandIn(r + QStringLiteral("/Omarchy/.hidden"), QStringLiteral("me/hidden"));
+        QCOMPARE(standInsUnder(r + QStringLiteral("/Omarchy")),
+                 (QStringList { r + QStringLiteral("/Omarchy/b"), r + QStringLiteral("/Omarchy/Themes/a") }));
+        QCOMPARE(standInsUnder(r + QStringLiteral("/Omarchy/b/")), QStringList { r + QStringLiteral("/Omarchy/b") });
+        QVERIFY(standInsUnder(r + QStringLiteral("/Omarchy/c")).isEmpty());
+        QCOMPARE(projectUrl(r + QStringLiteral("/Omarchy/b")), QStringLiteral("https://github.com/me/b"));
+        QCOMPARE(projectUrl(r + QStringLiteral("/Omarchy/c")), QStringLiteral("https://github.com/me/c"));
+        QVERIFY(projectUrl(r + QStringLiteral("/Omarchy")).isEmpty());
+    }
+
+    void downloadAndRemove()
+    {
+        // In the build folder, not /tmp: on the home folder's disk, the trash is
+        // $XDG_DATA_HOME/Trash (set below, inside this folder), as for ~/GitHub.
+        QTemporaryDir tmp(QCoreApplication::applicationDirPath() + QStringLiteral("/tst_github-XXXXXX"));
+        qputenv("CROW_GH", makeFakeGh(tmp).toUtf8());
+        qputenv("FAKE_GH_BARE", makeBare(tmp).toUtf8());
+        QDir().mkpath(tmp.filePath(QStringLiteral("data")));   // as ~/.local/share always is
+        qputenv("XDG_DATA_HOME", tmp.filePath(QStringLiteral("data")).toUtf8());   // the trash used below
+        const QString dir = tmp.filePath(QStringLiteral("GitHub/Tools/proj"));
+        makeStandIn(dir, QStringLiteral("me/proj"));
+        QString error;
+
+        QVERIFY2(download(dir, &error), qPrintable(error));
+        QVERIFY(QFile::exists(dir + QStringLiteral("/main.c")));
+        QCOMPARE(repoFromUrl(originUrl(dir)), QStringLiteral("me/proj"));
+        QVERIFY(!QFile::exists(dir + QStringLiteral("/.crow-github")));
+        QCOMPARE(QDir(tmp.filePath(QStringLiteral("GitHub/Tools"))).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList { QStringLiteral("proj") });   // nothing left beside it
+
+        // Not downloadable: a failed download leaves the stand-in as it was.
+        const QString bad = tmp.filePath(QStringLiteral("GitHub/Tools/fail"));
+        makeStandIn(bad, QStringLiteral("me/fail"));
+        QVERIFY(!download(bad, &error));
+        QVERIFY(error.contains(QStringLiteral("Could not resolve")));
+        QCOMPARE(readStandIn(bad), QStringLiteral("me/fail"));
+        QCOMPARE(QDir(tmp.filePath(QStringLiteral("GitHub/Tools"))).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 (QStringList { QStringLiteral("fail"), QStringLiteral("proj") }));
+        // A stand-in holding the owner's own files is left alone.
+        writeFile(bad + QStringLiteral("/notes.txt"), "mine\n");
+        QVERIFY(!download(bad, &error));
+        QVERIFY(error.contains(QStringLiteral("other things")));
+
+        // Removing: refused while anything isn't on GitHub.
+        writeFile(dir + QStringLiteral("/main.c"), "changed\n");
+        QVERIFY(!removeDownload(dir, &error));
+        QVERIFY(error.contains(QStringLiteral("changes that aren't on GitHub")));
+        QVERIFY(git(dir, { QStringLiteral("commit"), QStringLiteral("--quiet"), QStringLiteral("-am"), QStringLiteral("two") }));
+        QVERIFY(!removeDownload(dir, &error));
+        QVERIFY(error.contains(QStringLiteral("commits")));
+        QVERIFY(git(dir, { QStringLiteral("push"), QStringLiteral("--quiet"), QStringLiteral("origin"), QStringLiteral("main") }));
+        writeFile(dir + QStringLiteral("/scratch.txt"), "x\n");
+        QVERIFY(git(dir, { QStringLiteral("stash"), QStringLiteral("--quiet"), QStringLiteral("-u") }));
+        QVERIFY(!removeDownload(dir, &error));
+        QVERIFY(error.contains(QStringLiteral("stashes")));
+        QVERIFY(git(dir, { QStringLiteral("stash"), QStringLiteral("drop"), QStringLiteral("--quiet") }));
+
+        // Everything is on GitHub: back to a stand-in, the copy in the trash.
+        QVERIFY2(removeDownload(dir, &error), qPrintable(error));
+        QCOMPARE(readStandIn(dir), QStringLiteral("me/proj"));
+        QCOMPARE(QDir(dir).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList { QStringLiteral(".crow-github") });
+        QVERIFY(QFile::exists(tmp.filePath(QStringLiteral("data/Trash/files/proj/main.c"))));   // its own name: easy to restore
+        QVERIFY(!removeDownload(dir, &error));   // a stand-in isn't a download
+        qunsetenv("CROW_GH");
+        qunsetenv("FAKE_GH_BARE");
+    }
+
+    void switchOnAndOff()
+    {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("github.toml"));
+        QString error;
+        QVERIFY(!Config::load(file).enabled);
+        QVERIFY(setEnabled(file, true, &error));
+        QVERIFY(Config::load(file).enabled);
+        QVERIFY(Config::load(file).error.isEmpty());
+
+        writeFile(file, "# mine\nroot = \"~/Code\"   # where\nenabled = true\n");
+        QVERIFY(setEnabled(file, false, &error));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("# mine\nroot = \"~/Code\"   # where\nenabled = false\n"));
+        QVERIFY(!Config::load(file).enabled);
+
+        writeFile(file, "enabled = \"yes\"\n");
+        QVERIFY(!Config::load(file).error.isEmpty());
+        writeFile(file, "root = [\n");
+        QVERIFY(!setEnabled(file, true, &error));   // a broken file is never overwritten
     }
 };
 

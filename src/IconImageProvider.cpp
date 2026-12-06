@@ -81,6 +81,8 @@ QString contentFolder(QString name)
         name.chop(9);
     if (name == QLatin1String("user-home"))
         return QStringLiteral("content-folder-home");
+    if (name == QLatin1String("folder-crow-cloud")) // crow-files: a GitHub stand-in
+        return QStringLiteral("content-folder-crow-cloud");
     for (const char *kind : {"documents", "download", "pictures", "music", "videos"}) {
         if (name == QLatin1String("folder-") + QLatin1String(kind))
             return QStringLiteral("content-folder-") + QLatin1String(kind);
@@ -123,6 +125,9 @@ QString folderSvg(const QString &glyph, bool details)
                                 "<ellipse cx=\"13.8\" cy=\"15.8\" rx=\"1.7\" ry=\"1.2\"/></g>");
     else if (glyph == QLatin1String("content-folder-videos"))
         emblem = QStringLiteral("<path fill=\"%E%\" stroke=\"none\" d=\"M10 11.3 15.5 14.5 10 17.7 z\"/>");
+    else if (glyph == QLatin1String("content-folder-crow-cloud")) // crow-files: only on GitHub
+        emblem = QStringLiteral("<path d=\"M9.4 17.4 h5.4 a1.9 1.9 0 0 0 .3-3.8 "
+                                "a2.6 2.6 0 0 0 -5-.5 a1.75 1.75 0 0 0 -.7 4.3 z\"/>");
     else if (glyph == QLatin1String("content-folder-home"))
         emblem = QStringLiteral("<path d=\"M8.3 14 12 10.8 15.7 14 "
                                 "M9.3 13.4 v4.4 h5.4 v-4.4 M12 17.8 v-2.5\"/>");

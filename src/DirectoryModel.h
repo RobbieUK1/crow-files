@@ -114,6 +114,9 @@ public:
     QString errorMessage() const { return m_errorMessage; }
 
     Q_INVOKABLE void reload();
+    // crow-files: GitHub folder marks (crow/app/GithubFeature): name → icon
+    // name put first in that row's icon list ("" clears it).
+    Q_INVOKABLE void crowSetIconHints(const QVariantMap &hints);
     Q_INVOKABLE QString filePathAt(int row) const;
     Q_INVOKABLE int indexOfName(const QString &name) const;
 
@@ -182,6 +185,7 @@ private:
     void appendBatch(GList *infos);
     void applyBatch(RefreshBatch *batch);
     void applyEntries(const QList<FileEntry> &entries);
+    void crowMarkGithub(const QList<FileEntry> &entries); // crow-files
     void removeNames(const QStringList &names);
     void rebuildIndex();
     void queueRefresh(const QString &name);

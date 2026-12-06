@@ -1,6 +1,7 @@
 #include "CrowControl.h"
 
 #include "CrowPaths.h"
+#include "GithubFeature.h"
 #include "LocationsConfig.h"
 
 #include <QDBusConnection>
@@ -223,6 +224,11 @@ CrowControl &CrowControl::instance()
         return new CrowControl(override.isEmpty() ? locationsConfigPath() : override);
     }();
     return *control;
+}
+
+QObject *CrowControl::github() const
+{
+    return &GithubFeature::instance();
 }
 
 CrowControl::CrowControl(const QString &locationsPath, QObject *parent)

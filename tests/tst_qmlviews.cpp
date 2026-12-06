@@ -107,6 +107,7 @@ private Q_SLOTS:
     void moveAndCopyToPickedFolder();
     void copyPathPutsSelectionOnClipboard();
     void crowMenusRearrangeTheContextMenu(); // crow-files
+    void crowGithubDownloadFromTheMenu(); // crow-files
     void crowMenusArrangeTheSidebarAndTabMenus(); // crow-files
     void crowMenuEditorHidesMovesAndRestores(); // crow-files
     void crowSidebarFollowsSidebarToml(); // crow-files
@@ -1637,6 +1638,131 @@ void TestQmlViews::crowMenusRearrangeTheContextMenu()
     QVERIFY(!restored.contains(QStringLiteral("Send")));
     QVERIFY(!restored.contains(QStringLiteral("Record names")));
     closeMenu();
+}
+
+// crow-files: GitHub projects (phase 7 step 3), end to end in a real window:
+// a stand-in shows the cloud, its right-click menu offers Download from
+// GitHub, and choosing it downloads the project in place (a stand-in gh
+// copying a local project) and reports in the status line.
+void TestQmlViews::crowGithubDownloadFromTheMenu()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
+    const QString githubFile = qEnvironmentVariable("CROW_GITHUB_FILE");
+    QVERIFY2(!githubFile.isEmpty(), "CROW_GITHUB_FILE is set by crow/CMakeLists.txt");
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+
+    // A local project to download, and the GitHub folder with its stand-in.
+    const auto git = [](const QString &dir, const QStringList &args) {
+        QProcess p;
+        p.setWorkingDirectory(dir);
+        p.start(QStringLiteral("git"), QStringList { "-c", "user.name=t", "-c", "user.email=t@t" } + args);
+        return p.waitForFinished(30000) && p.exitCode() == 0;
+    };
+    tree.writeFile("seed/main.c");
+    QVERIFY(git(tree.filePath("seed"), { "init", "--quiet", "-b", "main" }));
+    QVERIFY(git(tree.filePath("seed"), { "add", "." }));
+    QVERIFY(git(tree.filePath("seed"), { "commit", "--quiet", "-m", "first" }));
+    QVERIFY(git(tree.path(), { "clone", "--quiet", "--bare", "seed", "remote.git" }));
+    const QString root = tree.filePath("GitHub");
+    const QString standIn = root + QStringLiteral("/Omarchy/proj");
+    QDir().mkpath(standIn);
+    {
+        QFile f(standIn + QStringLiteral("/.crow-github"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("repo = \"me/proj\"\n");
+    }
+    const QString gh = tree.filePath("gh");
+    QVERIFY(QFile::copy(QStringLiteral(CROW_FAKE_GH), gh));
+    QFile::setPermissions(gh, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    qputenv("CROW_GH", gh.toUtf8());
+    qputenv("FAKE_GH_BARE", tree.filePath("remote.git").toUtf8());
+    qputenv("CROW_GITHUB_BIN", CROW_GITHUB_BIN);
+    const auto writeGithub = [&](const QByteArray &text) {
+        QFile f(githubFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(text);
+    };
+    auto cleanUp = qScopeGuard([&] { writeGithub(""); });
+    writeGithub("root = \"" + root.toUtf8() + "\"\nenabled = true\n");
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    auto *control = platform.property("crowControl").value<QObject *>();
+    QVERIFY(control);
+    auto *github = control->property("github").value<QObject *>();
+    QVERIFY(github);
+    QTRY_VERIFY(github->property("enabled").toBool()); // an earlier test's feature object reloads the file
+
+    application.openWindow(root + QStringLiteral("/Omarchy"));
+    QObject *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = child;
+            break;
+        }
+    }
+    QVERIFY(window);
+    auto *tab = qobject_cast<QQuickItem *>(window->property("currentTab").value<QObject *>());
+    QVERIFY(tab);
+    QTRY_VERIFY(findFileRow(tab, standIn));
+    QVERIFY(QMetaObject::invokeMethod(tab, "selectAll"));
+    // The cloud: the model marks the stand-in (checked off the UI thread).
+    const auto kind = [tab] {
+        QVariant items;
+        QMetaObject::invokeMethod(tab, "crowSelection", Q_RETURN_ARG(QVariant, items));
+        const QVariantList list = items.toList();
+        return list.size() == 1 ? list.first().toMap().value(QStringLiteral("github")).toString() : QString();
+    };
+    QTRY_COMPARE(kind(), QStringLiteral("standin"));
+
+    QObject *menu = nullptr;
+    for (QObject *child : window->findChildren<QObject *>()) {
+        if (child->objectName() == QLatin1String("contextMenu"))
+            menu = child;
+    }
+    QVERIFY(menu);
+    QVERIFY(QMetaObject::invokeMethod(menu, "popup"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QStringList texts;
+    QList<QQuickItem *> items;
+    for (int i = 0; i < menu->property("count").toInt(); ++i) {
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+        if (!item || !item->isVisible() || item->height() == 0)
+            continue;
+        const QVariant text = item->property("text");
+        texts << (text.isValid() ? text.toString() : QStringLiteral("|"));
+        items << item;
+    }
+    const QString all = texts.join(QLatin1String(", "));
+    QVERIFY2(texts.contains(QStringLiteral("Open on GitHub")), qPrintable(all));
+    QVERIFY2(!texts.contains(QStringLiteral("Remove Download (Keep on GitHub)")), qPrintable(all));
+    const qsizetype at = texts.indexOf(QStringLiteral("Download from GitHub"));
+    QVERIFY2(at >= 0, qPrintable(all));
+    QVERIFY(QMetaObject::invokeMethod(items.at(at), "click"));
+
+    // Downloaded in place; the status line says so; the cloud goes.
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(standIn + QStringLiteral("/main.c")), 15000);
+    QTRY_COMPARE(window->property("flashText").toString(), QStringLiteral("Downloaded 1 project."));
+    QVERIFY(!QFile::exists(standIn + QStringLiteral("/.crow-github")));
+    QVERIFY(QMetaObject::invokeMethod(tab, "selectAll"));
+    QTRY_COMPARE(kind(), QStringLiteral("project"));
+    qunsetenv("CROW_GH");
+    qunsetenv("FAKE_GH_BARE");
+    qunsetenv("CROW_GITHUB_BIN");
 }
 
 // crow-files: the sidebar and tab menus follow menus.toml too (phase 4 step

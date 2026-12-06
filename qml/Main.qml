@@ -1092,6 +1092,23 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         }
     }
 
+    // crow-files: GitHub downloads report in the status line; the line stays
+    // while the job runs and fades as usual once it's done.
+    Connections {
+        target: Platform.crowControl ? Platform.crowControl.github : null
+        function onMessage(text) {
+            root.flashText = text;
+            if (Platform.crowControl.github.busy)
+                flashTimer.stop();
+            else
+                flashTimer.restart();
+        }
+        function onBusyChanged() {
+            if (!Platform.crowControl.github.busy)
+                flashTimer.restart();
+        }
+    }
+
     Connections {
         target: Platform.crowMenus
         // refresh = true: the folder the command ran in shows its results.

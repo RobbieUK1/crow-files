@@ -9,10 +9,12 @@
 #include <QDir>
 #include <QFileSystemWatcher>
 #include <QLockFile>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
 
+#include <climits>
 #include <memory>
 
 using namespace crow::github;
@@ -44,7 +46,15 @@ void usage(QTextStream &s)
          "           make the changes on GitHub; with a project name, only\n"
          "           that project (and the index page is left alone)\n"
          "  watch    keep GitHub in step: follows moves in the folder and new\n"
-         "           projects on GitHub (run by the crow-github service)\n\n"
+         "           projects on GitHub (run by the crow-github service)\n"
+         "  download FOLDER…\n"
+         "           download the projects these stand-ins are for (a folder of\n"
+         "           stand-ins: every one in it)\n"
+         "  remove-download FOLDER…\n"
+         "           turn downloaded projects back into stand-ins (the copy goes\n"
+         "           to the trash; refused if anything isn't on GitHub yet)\n"
+         "  open FOLDER\n"
+         "           open the project's page on GitHub\n\n"
          "Settings: " << configPath() << "\n";
 }
 
@@ -67,12 +77,16 @@ QString now() { return QDateTime::currentDateTime().toString(QStringLiteral("HH:
 
 // One run of the whole job: stand-ins for new projects, changes, the index.
 // Returns false when GitHub couldn't be reached at all.
-bool syncOnce(bool quietWhenNothing)
+bool syncOnce(bool quietWhenNothing, bool needsSwitch = false)
 {
     const Config config = Config::load(configPath());
     if (!config.error.isEmpty()) {
         err() << "crow-github: " << config.error << "\n";
         return false;
+    }
+    if (needsSwitch && !config.enabled) {
+        out() << now() << " GitHub Projects is switched off in Preferences: nothing done\n";
+        return true;
     }
     const Account account = fetchAccount();
     if (!account.error.isEmpty()) {
@@ -143,7 +157,7 @@ private:
     void run()
     {
         m_settle.stop();
-        syncOnce(true);
+        syncOnce(true, true);
         out().flush();
         err().flush();
         watchFolders();
@@ -182,13 +196,16 @@ int main(int argc, char **argv)
     const QStringList args = app.arguments().mid(1);
     const QString command = args.value(0);
     const QStringList commands { QStringLiteral("status"), QStringLiteral("fill"), QStringLiteral("plan"),
-                                 QStringLiteral("index"), QStringLiteral("apply"), QStringLiteral("watch") };
+                                 QStringLiteral("index"), QStringLiteral("apply"), QStringLiteral("watch"),
+                                 QStringLiteral("download"), QStringLiteral("remove-download"), QStringLiteral("open") };
     if (command == QLatin1String("--help") || command == QLatin1String("-h")) {
         usage(out());
         return 0;
     }
-    const int allowed = command == QLatin1String("apply") ? 2 : 1;
-    if (!commands.contains(command) || args.size() > allowed) {
+    const bool takesFolders = command == QLatin1String("download") || command == QLatin1String("remove-download");
+    const int allowed = command == QLatin1String("apply") || command == QLatin1String("open") ? 2 : takesFolders ? INT_MAX : 1;
+    const int needed = takesFolders || command == QLatin1String("open") ? 2 : 1;
+    if (!commands.contains(command) || args.size() > allowed || args.size() < needed) {
         if (!command.isEmpty())
             err() << "crow-github: unknown command \"" << args.join(QLatin1Char(' ')) << "\"\n\n";
         usage(err());
@@ -211,6 +228,66 @@ int main(int argc, char **argv)
                   << "\n";
             return 1;
         }
+    }
+
+    if (command == QLatin1String("open")) {
+        const QString url = projectUrl(QFileInfo(args.at(1)).absoluteFilePath());
+        if (url.isEmpty()) {
+            err() << "crow-github: " << args.at(1) << " isn't a GitHub project folder\n";
+            return 1;
+        }
+        out() << url << "\n";
+        return QProcess::startDetached(QStringLiteral("xdg-open"), { url }) ? 0 : 1;
+    }
+
+    if (command == QLatin1String("download")) {
+        QStringList targets;
+        for (const QString &arg : args.mid(1))
+            for (const QString &s : standInsUnder(QFileInfo(arg).absoluteFilePath()))
+                if (!targets.contains(s))
+                    targets << s;
+        if (targets.isEmpty()) {
+            out() << "Nothing to download: everything there is already downloaded.\n";
+            return 0;
+        }
+        int done = 0;
+        QStringList failed;
+        for (int i = 0; i < targets.size(); ++i) {
+            const QString name = QFileInfo(targets.at(i)).fileName();
+            out() << "Downloading " << (i + 1) << " of " << targets.size() << ": " << name << "…\n";
+            out().flush();
+            QString error;
+            if (download(targets.at(i), &error))
+                ++done;
+            else
+                failed << QStringLiteral("%1 (%2)").arg(name, error);
+        }
+        if (failed.isEmpty())
+            out() << "Downloaded " << done << (done == 1 ? " project.\n" : " projects.\n");
+        else
+            out() << "Downloaded " << done << " of " << targets.size() << ". Couldn't download " << failed.join(QStringLiteral("; ")) << ".\n";
+        return failed.isEmpty() ? 0 : 1;
+    }
+
+    if (command == QLatin1String("remove-download")) {
+        int done = 0;
+        QStringList failed;
+        const QStringList folders = args.mid(1);
+        for (int i = 0; i < folders.size(); ++i) {
+            const QString dir = QFileInfo(folders.at(i)).absoluteFilePath();
+            out() << "Checking " << QFileInfo(dir).fileName() << " against GitHub…\n";
+            out().flush();
+            QString error;
+            if (removeDownload(dir, &error))
+                ++done;
+            else
+                failed << error;
+        }
+        if (failed.isEmpty())
+            out() << "Removed " << done << (done == 1 ? " download" : " downloads") << " (kept on GitHub; the copies are in the trash).\n";
+        else
+            out() << (done ? QStringLiteral("Removed %1. ").arg(done) : QString()) << "Kept: " << failed.join(QStringLiteral("; ")) << ".\n";
+        return failed.isEmpty() ? 0 : 1;
     }
 
     if (command == QLatin1String("watch")) {

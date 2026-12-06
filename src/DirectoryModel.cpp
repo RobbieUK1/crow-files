@@ -1,6 +1,7 @@
 #include "DirectoryModel.h"
 
 #include "NetworkFolder.h" // crow-files
+#include "GithubFeature.h" // crow-files
 #include "Location.h"
 
 #include <QDir>
@@ -366,6 +367,7 @@ void DirectoryModel::appendBatch(GList *infos)
     endInsertRows();
 
     Q_EMIT countChanged();
+    crowMarkGithub(batch); // crow-files
 }
 
 void DirectoryModel::applyBatch(RefreshBatch *batch)
@@ -384,8 +386,35 @@ void DirectoryModel::applyBatch(RefreshBatch *batch)
     }
 }
 
+// crow-files: in ~/GitHub, stand-ins get a cloud and projects a quiet mark,
+// checked off the UI thread (crow::GithubFeature::markFolders).
+void DirectoryModel::crowMarkGithub(const QList<FileEntry> &entries)
+{
+    QStringList folders;
+    for (const FileEntry &entry : entries)
+        if (entry.isDir)
+            folders << entry.name;
+    crow::GithubFeature::instance().markFolders(this, m_path, folders);
+}
+
+void DirectoryModel::crowSetIconHints(const QVariantMap &hints)
+{
+    for (auto it = hints.begin(); it != hints.end(); ++it) {
+        const int row = m_rowByName.value(it.key(), -1);
+        if (row < 0)
+            continue;
+        QStringList &names = m_entries[row].iconNames;
+        names.removeIf([](const QString &n) { return n.startsWith(QLatin1String("folder-crow-")); });
+        if (!it.value().toString().isEmpty())
+            names.prepend(it.value().toString());
+        const QModelIndex idx = index(row);
+        Q_EMIT dataChanged(idx, idx, { IconSourceRole });
+    }
+}
+
 void DirectoryModel::applyEntries(const QList<FileEntry> &entries)
 {
+    crowMarkGithub(entries); // crow-files
     QList<FileEntry> inserts;
     inserts.reserve(entries.size());
 

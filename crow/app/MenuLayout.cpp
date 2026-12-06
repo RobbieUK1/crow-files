@@ -1,5 +1,7 @@
 #include "MenuLayout.h"
 
+#include "GithubFeature.h"
+
 #include "CrowPaths.h"
 
 #include <QCoreApplication>
@@ -490,6 +492,7 @@ MenuContext MenuContext::fromVariant(const QVariantMap &map)
         item.path = m.value(QStringLiteral("path")).toString();
         item.isDir = m.value(QStringLiteral("isDir")).toBool();
         item.contentType = m.value(QStringLiteral("contentType")).toString();
+        item.github = m.value(QStringLiteral("github")).toString();
         if (!item.path.isEmpty())
             c.items << item;
     }
@@ -820,6 +823,9 @@ QVariantList MenuLayout::layout(const QString &menu, const MenuContext &context)
         }
     }
 
+    // GitHub projects (phase 7): their items at the end, inside ~/GitHub only.
+    out << GithubFeature::instance().menuEntries(menu, context);
+
     // Tidy separators: none first, last, or twice in a row.
     QVariantList tidy;
     for (const QVariant &v : std::as_const(out)) {
@@ -994,6 +1000,8 @@ QString MenuLayout::run(const QString &key, const QVariantMap &context)
 
 QString MenuLayout::run(const QString &key, const MenuContext &context)
 {
+    if (key.startsWith(QLatin1String("github/")))
+        return GithubFeature::instance().run(key, context);
     const MenuEntry *e = findCommand(key);
     if (!e)
         return tr("That menu item has changed; open the menu again.");

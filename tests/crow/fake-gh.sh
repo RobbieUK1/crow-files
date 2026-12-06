@@ -2,6 +2,15 @@
 D=$(dirname "$0")
 IN=$(cat)
 echo "$* $IN" >> "$D/calls.log"
+# gh repo clone OWNER/NAME DIR -- --quiet: a copy of a local project
+# ($FAKE_GH_BARE), whose origin still reads as GitHub but fetches locally.
+if [ "$1 $2" = "repo clone" ]; then
+  [ "$3" = me/fail ] && { echo "GraphQL: Could not resolve to a Repository" >&2; exit 1; }
+  git clone --quiet "$FAKE_GH_BARE" "$4" || exit 1
+  git -C "$4" remote set-url origin "https://github.com/$3.git"
+  git -C "$4" config "url.$FAKE_GH_BARE.insteadOf" "https://github.com/$3.git"
+  exit 0
+fi
 notfound() { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
 case "$4" in
   repos/me/GitHub-Index)

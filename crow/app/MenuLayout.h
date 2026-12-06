@@ -126,6 +126,7 @@ struct MenuContext
         QString path;
         bool isDir = false;
         QString contentType;
+        QString github; // in ~/GitHub: "standin", "project" or "" (GithubFeature)
     };
     QList<Item> items;
     QString folder;

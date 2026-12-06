@@ -31,6 +31,7 @@ struct Config
     QString unsorted = QStringLiteral("Unsorted");
     QString archive = QStringLiteral("Archive");
     QString indexRepo = QStringLiteral("GitHub-Index");
+    bool enabled = false;          // Preferences' switch: Crow Files' menus and the service
     QString error;                 // set when the file couldn't be used (defaults kept)
 
     static Config defaults();
@@ -159,5 +160,26 @@ enum class IndexOutcome { Unchanged, Created, Updated, Failed };
 // making the project (private) if it doesn't exist. Refuses to write to a
 // public project of that name, since the page lists private projects.
 IndexOutcome updateIndex(const Config &config, const Account &account, const QString &markdown, QString *error);
+
+// --- Downloads (step 3) -----------------------------------------------------
+
+// Every stand-in at or under `path` (a stand-in, or a folder of them), in name order.
+QStringList standInsUnder(const QString &path);
+
+// Replaces a stand-in with the downloaded project (`gh repo clone`). The
+// project goes to a hidden folder beside it first, and takes the stand-in's
+// place only once complete; a stand-in holding anything else is left alone.
+bool download(const QString &standIn, QString *error, int timeoutMs = 30 * 60 * 1000);
+
+// Turns a downloaded project back into a stand-in, the copy going to the
+// trash. Refused if anything in it isn't on GitHub: uncommitted or untracked
+// changes, commits not pushed, stashes.
+bool removeDownload(const QString &clone, QString *error);
+
+// "https://github.com/owner/name" for a stand-in or a downloaded project.
+QString projectUrl(const QString &dir);
+
+// Sets `enabled` in github.toml, changing only that line (or adding it).
+bool setEnabled(const QString &file, bool enabled, QString *error);
 
 } // namespace crow::github

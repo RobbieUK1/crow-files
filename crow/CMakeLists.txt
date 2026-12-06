@@ -149,6 +149,8 @@ add_library(crow_app STATIC
     app/FolderMemory.h
     app/FolderChanges.cpp
     app/FolderPoller.cpp
+    app/GithubFeature.cpp
+    app/GithubFeature.h
     app/MenuLayout.cpp
     app/MenuLayout.h
     app/FolderPoller.h
@@ -167,7 +169,7 @@ add_library(crow_app STATIC
 )
 set_target_properties(crow_app PROPERTIES AUTOMOC ON)
 target_include_directories(crow_app PUBLIC app ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(crow_app PUBLIC crow_common Qt6::Quick Qt6::DBus PkgConfig::GIO tomlplusplus::tomlplusplus)
+target_link_libraries(crow_app PUBLIC crow_common crow_github_core Qt6::Quick Qt6::DBus PkgConfig::GIO tomlplusplus::tomlplusplus)
 target_link_libraries(omanta PRIVATE crow_app)
 if(OMANTA_BUILD_TESTS)
     crow_test(tst_appearance)
@@ -182,6 +184,9 @@ if(OMANTA_BUILD_TESTS)
     crow_test(tst_crowcontrol)
     target_link_libraries(tst_crowcontrol PRIVATE crow_app)
     set_target_properties(tst_crowcontrol PROPERTIES AUTOMOC ON)
+    crow_test(tst_githubfeature)
+    target_link_libraries(tst_githubfeature PRIVATE crow_app)
+    set_target_properties(tst_githubfeature PROPERTIES AUTOMOC ON)
     crow_test(tst_sidebarlayout)
     target_link_libraries(tst_sidebarlayout PRIVATE crow_app)
     set_target_properties(tst_sidebarlayout PROPERTIES AUTOMOC ON)
@@ -193,6 +198,10 @@ endif()
 set(_omanta_test_targets)
 if(TARGET tst_qmlviews)
     list(APPEND _omanta_test_targets tst_qmlviews)
+    # crow-files: the GitHub download check runs the real crow-github with a stand-in gh.
+    target_compile_definitions(tst_qmlviews PRIVATE CROW_FAKE_GH="${CMAKE_SOURCE_DIR}/tests/crow/fake-gh.sh"
+                                                    CROW_GITHUB_BIN="$<TARGET_FILE:crow-github>")
+    add_dependencies(tst_qmlviews crow-github)
 endif()
 if(EXISTS ${CMAKE_SOURCE_DIR}/tests AND OMANTA_BUILD_TESTS)
     get_property(_tests DIRECTORY ${CMAKE_SOURCE_DIR}/tests PROPERTY BUILDSYSTEM_TARGETS)
@@ -274,7 +283,10 @@ if(OMANTA_BUILD_TESTS)
                      "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
                      "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml"
                      "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml"
-                     "CROW_BACKUP_DIR=${CMAKE_BINARY_DIR}/test-settings/${_t}-backups")
+                     "CROW_BACKUP_DIR=${CMAKE_BINARY_DIR}/test-settings/${_t}-backups"
+                     "CROW_GITHUB_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-github.toml"
+                     "CROW_GITHUB_STATE=${CMAKE_BINARY_DIR}/test-settings/${_t}-github-state.json"
+                     "CROW_SYSTEMCTL=true")
     endforeach()
     get_property(_crow_tests DIRECTORY PROPERTY TESTS)
     foreach(_t IN LISTS _crow_tests)
@@ -283,6 +295,9 @@ if(OMANTA_BUILD_TESTS)
                      "CROW_MENUS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-menus.toml"
                      "CROW_SIDEBAR_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-sidebar.toml"
                      "CROW_LOCATIONS_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-locations.toml"
-                     "CROW_BACKUP_DIR=${CMAKE_BINARY_DIR}/test-settings/${_t}-backups")
+                     "CROW_BACKUP_DIR=${CMAKE_BINARY_DIR}/test-settings/${_t}-backups"
+                     "CROW_GITHUB_FILE=${CMAKE_BINARY_DIR}/test-settings/${_t}-github.toml"
+                     "CROW_GITHUB_STATE=${CMAKE_BINARY_DIR}/test-settings/${_t}-github-state.json"
+                     "CROW_SYSTEMCTL=true")
     endforeach()
 endif()

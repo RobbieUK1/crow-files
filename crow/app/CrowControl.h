@@ -37,6 +37,8 @@ class CrowControl : public QObject
     // The last thing that went wrong, for Preferences to show; "" = fine.
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString locationsPath READ locationsPath CONSTANT)
+    // Phase 7: GitHub projects (GithubFeature.h).
+    Q_PROPERTY(QObject *github READ github CONSTANT)
 
 public:
     static CrowControl &instance();
@@ -53,6 +55,7 @@ public:
     QString locationsPath() const { return m_path; }
 
     // Asks the service for its status (Preferences does, while it's open).
+    QObject *github() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setPaused(bool paused);
     Q_INVOKABLE void scanNow();

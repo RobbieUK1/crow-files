@@ -76,6 +76,14 @@ Config Config::load(const QString &file)
         const int line = node.source().begin.line;
         auto text = node.value_exact<std::string>();
         QString value = text ? QString::fromStdString(*text).trimmed() : QString();
+        if (name == "enabled") {
+            if (auto on = node.value_exact<bool>()) {
+                read.enabled = *on;
+                continue;
+            }
+            error = QStringLiteral("line %1: \"enabled\" should be true or false").arg(line);
+            break;
+        }
         if (name != "root" && name != "unsorted" && name != "archive" && name != "index_repo") {
             error = QStringLiteral("line %1: unknown setting \"%2\"").arg(line).arg(QString::fromUtf8(name.data(), name.size()));
             break;
@@ -790,6 +798,232 @@ IndexOutcome updateIndex(const Config &config, const Account &account, const QSt
     if (!ghApi(QStringLiteral("PUT"), readme, body, &out, error))
         return IndexOutcome::Failed;
     return created ? IndexOutcome::Created : IndexOutcome::Updated;
+}
+
+// --- Downloads --------------------------------------------------------------
+
+namespace {
+
+bool runQuiet(const QString &program, const QStringList &args, const QString &workDir, int timeoutMs,
+              QByteArray *out, QString *error)
+{
+    QProcess p;
+    p.setWorkingDirectory(workDir);
+    p.start(program, args);
+    if (!p.waitForStarted(5000)) {
+        *error = QStringLiteral("%1 isn't installed").arg(program);
+        return false;
+    }
+    p.closeWriteChannel();
+    if (!p.waitForFinished(timeoutMs)) {
+        p.kill();
+        p.waitForFinished(2000);
+        *error = QStringLiteral("%1 took too long").arg(program);
+        return false;
+    }
+    if (out)
+        *out = p.readAllStandardOutput();
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+        const QString said = QString::fromUtf8(p.readAllStandardError()).trimmed().section(QLatin1Char('\n'), -1);
+        *error = said.isEmpty() ? QStringLiteral("%1 failed").arg(program) : said;
+        return false;
+    }
+    return true;
+}
+
+bool isStandIn(const QString &dir) { return QFileInfo::exists(dir + QLatin1Char('/') + QLatin1String(kStandInFile)); }
+
+bool writeStandIn(const QString &dir, const QString &repo)
+{
+    QSaveFile f(dir + QLatin1Char('/') + QLatin1String(kStandInFile));
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.write(QStringLiteral("# Crow Files: a stand-in for a GitHub project that isn't downloaded here.\n"
+                           "# File this folder anywhere; don't edit this file.\n"
+                           "repo = \"%1\"\n").arg(repo).toUtf8());
+    return f.commit();
+}
+
+} // namespace
+
+QStringList standInsUnder(const QString &path)
+{
+    const QString clean = QDir::cleanPath(path);
+    if (isStandIn(clean))
+        return { clean };
+    if (QFileInfo::exists(clean + QStringLiteral("/.git")))
+        return {};
+    QStringList found;
+    std::function<void(const QString &, int)> walk = [&](const QString &dir, int depth) {
+        if (depth > kMaxDepth)
+            return;
+        const QFileInfoList children = QDir(dir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+        for (const QFileInfo &child : children) {
+            if (child.isSymLink() || child.fileName().startsWith(QLatin1Char('.')))
+                continue;
+            const QString p = child.absoluteFilePath();
+            if (isStandIn(p))
+                found << p;
+            else if (!QFileInfo::exists(p + QStringLiteral("/.git")))
+                walk(p, depth + 1);
+        }
+    };
+    walk(clean, 0);
+    return found;
+}
+
+bool download(const QString &standIn, QString *error, int timeoutMs)
+{
+    const QString dir = QDir::cleanPath(standIn);
+    const QString repo = readStandIn(dir, error);
+    if (repo.isEmpty())
+        return false;
+    if (QDir(dir).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)
+        != QStringList { QLatin1String(kStandInFile) }) {
+        *error = QStringLiteral("%1 has other things in it, so it was left alone").arg(QFileInfo(dir).fileName());
+        return false;
+    }
+    const QFileInfo info(dir);
+    const QString parent = info.absolutePath();
+    const QString temp = parent + QStringLiteral("/.") + info.fileName() + QStringLiteral(".crow-download");
+    if (QFileInfo::exists(temp))
+        QDir(temp).removeRecursively();   // an earlier attempt that didn't finish
+
+    QByteArray out;
+    if (!runQuiet(ghProgram(), { QStringLiteral("repo"), QStringLiteral("clone"), repo, temp, QStringLiteral("--"), QStringLiteral("--quiet") },
+                  parent, timeoutMs, &out, error)) {
+        QDir(temp).removeRecursively();
+        return false;
+    }
+    if (!QFileInfo::exists(temp + QStringLiteral("/.git"))) {
+        QDir(temp).removeRecursively();
+        *error = QStringLiteral("the download didn't arrive");
+        return false;
+    }
+    // The stand-in steps aside only now; if the swap fails it comes back.
+    const QString aside = parent + QStringLiteral("/.") + info.fileName() + QStringLiteral(".crow-standin");
+    QDir(aside).removeRecursively();
+    if (!QDir().rename(dir, aside)) {
+        QDir(temp).removeRecursively();
+        *error = QStringLiteral("couldn't move the stand-in aside");
+        return false;
+    }
+    if (!QDir().rename(temp, dir)) {
+        QDir().rename(aside, dir);
+        QDir(temp).removeRecursively();
+        *error = QStringLiteral("couldn't put the download in place");
+        return false;
+    }
+    QDir(aside).removeRecursively();
+    return true;
+}
+
+bool removeDownload(const QString &clone, QString *error)
+{
+    const QString dir = QDir::cleanPath(clone);
+    const QString repo = repoFromUrl(originUrl(dir));
+    if (repo.isEmpty()) {
+        *error = QStringLiteral("%1 isn't a downloaded GitHub project").arg(QFileInfo(dir).fileName());
+        return false;
+    }
+    QByteArray out;
+    // Brings the view of GitHub up to date, so "not pushed" is measured against what's really there.
+    if (!runQuiet(QStringLiteral("git"), { QStringLiteral("fetch"), QStringLiteral("--quiet"), QStringLiteral("origin") },
+                  dir, 120000, nullptr, error)) {
+        *error = QStringLiteral("couldn't check with GitHub (%1)").arg(*error);
+        return false;
+    }
+    if (!runQuiet(QStringLiteral("git"), { QStringLiteral("status"), QStringLiteral("--porcelain") }, dir, 60000, &out, error))
+        return false;
+    if (!out.trimmed().isEmpty()) {
+        *error = QStringLiteral("%1 has changes that aren't on GitHub yet").arg(QFileInfo(dir).fileName());
+        return false;
+    }
+    if (!runQuiet(QStringLiteral("git"), { QStringLiteral("log"), QStringLiteral("--branches"), QStringLiteral("--not"),
+                                           QStringLiteral("--remotes"), QStringLiteral("--oneline") }, dir, 60000, &out, error))
+        return false;
+    if (!out.trimmed().isEmpty()) {
+        *error = QStringLiteral("%1 has saved versions (commits) that aren't on GitHub yet").arg(QFileInfo(dir).fileName());
+        return false;
+    }
+    if (!runQuiet(QStringLiteral("git"), { QStringLiteral("stash"), QStringLiteral("list") }, dir, 60000, &out, error))
+        return false;
+    if (!out.trimmed().isEmpty()) {
+        *error = QStringLiteral("%1 has set-aside changes (stashes)").arg(QFileInfo(dir).fileName());
+        return false;
+    }
+
+    // Everything is on GitHub. The copy goes to the trash under its own name
+    // (restoring it puts it back here), then the stand-in takes its place.
+    QFile copy(dir);
+    if (!copy.moveToTrash()) {
+        *error = QStringLiteral("%1 couldn't go to the trash (%2), so it was kept").arg(QFileInfo(dir).fileName(), copy.errorString());
+        return false;
+    }
+    if (!QDir().mkpath(dir) || !writeStandIn(dir, repo)) {
+        *error = QStringLiteral("the copy is in the trash, but the stand-in couldn't be made (run: crow-github fill)");
+        return false;
+    }
+    return true;
+}
+
+QString projectUrl(const QString &dir)
+{
+    QString repo = isStandIn(dir) ? readStandIn(dir) : repoFromUrl(originUrl(dir));
+    return repo.isEmpty() ? QString() : QStringLiteral("https://github.com/") + repo;
+}
+
+bool setEnabled(const QString &file, bool enabled, QString *error)
+{
+    QString text;
+    QFile in(file);
+    if (in.exists()) {
+        if (!in.open(QIODevice::ReadOnly)) {
+            *error = in.errorString();
+            return false;
+        }
+        text = QString::fromUtf8(in.readAll());
+        in.close();
+    }
+    static const QRegularExpression line(QStringLiteral(R"(^[ \t]*enabled[ \t]*=.*$)"), QRegularExpression::MultilineOption);
+    const QString wanted = QStringLiteral("enabled = %1").arg(enabled ? QStringLiteral("true") : QStringLiteral("false"));
+    if (line.match(text).hasMatch()) {
+        text.replace(line, wanted);
+    } else {
+        if (text.isEmpty())
+            text = QStringLiteral("# Crow Files: GitHub projects (Preferences → Crow Files → GitHub Projects).\n"
+                                  "# root = \"~/GitHub\"\n# unsorted = \"Unsorted\"\n# archive = \"Archive\"\n"
+                                  "# index_repo = \"GitHub-Index\"\n");
+        if (!text.endsWith(QLatin1Char('\n')))
+            text += QLatin1Char('\n');
+        // Before any [table], so it stays a top-level setting.
+        static const QRegularExpression table(QStringLiteral(R"(^\[)"), QRegularExpression::MultilineOption);
+        const auto m = table.match(text);
+        if (m.hasMatch())
+            text.insert(m.capturedStart(), wanted + QLatin1Char('\n'));
+        else
+            text += wanted + QLatin1Char('\n');
+    }
+    // Checked before it's written.
+    try {
+        (void)toml::parse(text.toStdString());
+    } catch (const toml::parse_error &e) {
+        *error = QStringLiteral("%1 has a mistake; fix it first (%2)").arg(file,
+                     QString::fromUtf8(e.description().data(), e.description().size()));
+        return false;
+    }
+    QDir().mkpath(QFileInfo(file).absolutePath());
+    QSaveFile out(file);
+    if (!out.open(QIODevice::WriteOnly)) {
+        *error = out.errorString();
+        return false;
+    }
+    out.write(text.toUtf8());
+    if (!out.commit()) {
+        *error = out.errorString();
+        return false;
+    }
+    return true;
 }
 
 } // namespace crow::github

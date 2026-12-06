@@ -524,12 +524,19 @@ FocusScope {
 
     // crow-files: what a menu is opened on (menus.toml conditions), with the
     // types the listing already has: nothing here touches the files.
+    function crowGithubKind(iconSource) {
+        return iconSource.indexOf("folder-crow-cloud") >= 0 ? "standin"
+             : iconSource.indexOf("folder-crow-project") >= 0 ? "project" : "";
+    }
+
     function crowSelection() {
         const items = [];
         for (let row = 0; row < files.count; ++row) {
             if (isSelected(files.valueAt(row, "name")))
                 items.push({ path: actionPathAt(row), isDir: !!files.valueAt(row, "isDir"),
-                             contentType: files.valueAt(row, "contentType") || "" });
+                             contentType: files.valueAt(row, "contentType") || "",
+                             // crow-files: GitHub stand-in or project (marked by the model)
+                             github: crowGithubKind(files.valueAt(row, "iconSource") || "") });
         }
         return items;
     }
