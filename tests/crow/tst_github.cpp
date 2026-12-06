@@ -56,6 +56,27 @@ const Change *changeFor(const Plan &plan, const QString &name)
     return nullptr;
 }
 
+
+// A stand-in gh for the writing side: records every call (and its input) in
+// calls.log, keeps the index project's state in files, and fails on "broken".
+QString makeFakeGh(const QTemporaryDir &tmp)
+{
+    const QString gh = tmp.filePath(QStringLiteral("gh"));
+    QFile::remove(gh);
+    if (!QFile::copy(QStringLiteral(CROW_FAKE_GH), gh))
+        qFatal("couldn't copy the stand-in gh");
+    QFile::setPermissions(gh, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return gh;
+}
+
+QStringList calls(const QTemporaryDir &tmp)
+{
+    QFile f(tmp.filePath(QStringLiteral("calls.log")));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+}
+
 } // namespace
 
 class TestGithub : public QObject
@@ -362,6 +383,95 @@ private Q_SLOTS:
 
         qputenv("CROW_GH", tmp.filePath(QStringLiteral("no-such-gh")).toUtf8());
         QVERIFY(fetchAccount(10000).error.contains(QStringLiteral("isn't installed")));
+        qunsetenv("CROW_GH");
+    }
+
+    void applyWritesTopicsAndArchive()
+    {
+        QTemporaryDir tmp;
+        qputenv("CROW_GH", makeFakeGh(tmp).toUtf8());
+        Config config = Config::defaults();
+        config.root = tmp.filePath(QStringLiteral("GitHub"));
+        const QString r = config.root;
+        Account account;
+        account.login = QStringLiteral("me");
+        account.repos = {
+            repo(QStringLiteral("vinyl"), { QStringLiteral("music") }),
+            repo(QStringLiteral("moved"), { QStringLiteral("linux"), QStringLiteral("old-folder") }),
+            repo(QStringLiteral("retired")),
+            repo(QStringLiteral("revived"), {}, true),
+            repo(QStringLiteral("broken")),
+        };
+        makeStandIn(r + QStringLiteral("/Android/Deprecated/vinyl"), QStringLiteral("me/vinyl"));
+        makeStandIn(r + QStringLiteral("/Linux/moved"), QStringLiteral("me/moved"));
+        makeStandIn(r + QStringLiteral("/Archive/retired"), QStringLiteral("me/retired"));
+        makeStandIn(r + QStringLiteral("/Tools/revived"), QStringLiteral("me/revived"));
+        makeStandIn(r + QStringLiteral("/Tools/broken"), QStringLiteral("me/broken"));
+        const QString stateFile = tmp.filePath(QStringLiteral("state.json"));
+        State state;
+        state.added.insert(QStringLiteral("me/moved"), { QStringLiteral("old-folder") });
+        state.save(stateFile);
+
+        // One project only.
+        Plan plan = makePlan(config, scan(config), account, state);
+        ApplyResult result = apply(plan, state, stateFile, QStringLiteral("vinyl"));
+        QCOMPARE(result.done, QStringList { QStringLiteral("vinyl: add topics android, deprecated") });
+        QVERIFY(result.failed.isEmpty());
+        QCOMPARE(calls(tmp), QStringList { QStringLiteral("api -X PUT repos/me/vinyl/topics --input - "
+                                                          "{\"names\":[\"music\",\"android\",\"deprecated\"]}") });
+        QCOMPARE(State::load(stateFile).added.value(QStringLiteral("me/vinyl")),
+                 (QStringList { QStringLiteral("android"), QStringLiteral("deprecated") }));
+
+        // The rest.
+        QFile::remove(tmp.filePath(QStringLiteral("calls.log")));
+        account.repos[0].topics = { QStringLiteral("music"), QStringLiteral("android"), QStringLiteral("deprecated") };
+        plan = makePlan(config, scan(config), account, state);
+        result = apply(plan, state, stateFile);
+        const QStringList log = calls(tmp);
+        QVERIFY(!log.join('\n').contains(QStringLiteral("vinyl")));   // already done
+        QVERIFY(log.contains(QStringLiteral("api -X PUT repos/me/moved/topics --input - {\"names\":[\"linux\"]}")));
+        QVERIFY(log.contains(QStringLiteral("api -X PATCH repos/me/retired --input - {\"archived\":true}")));
+        const int unarchive = log.indexOf(QStringLiteral("api -X PATCH repos/me/revived --input - {\"archived\":false}"));
+        const int topics = log.indexOf(QStringLiteral("api -X PUT repos/me/revived/topics --input - {\"names\":[\"tools\"]}"));
+        QVERIFY(unarchive >= 0 && topics > unarchive);   // un-archived first: archived projects are read-only
+        QCOMPARE(result.failed.size(), 1);
+        QVERIFY(result.failed.first().startsWith(QStringLiteral("broken: couldn't change topics")));
+
+        const State saved = State::load(stateFile);
+        QVERIFY(saved.added.value(QStringLiteral("me/moved")).isEmpty());   // "linux" was the owner's
+        QCOMPARE(saved.added.value(QStringLiteral("me/revived")), QStringList { QStringLiteral("tools") });
+        QVERIFY(!saved.added.contains(QStringLiteral("me/broken")));
+        qunsetenv("CROW_GH");
+    }
+
+    void indexPage()
+    {
+        QTemporaryDir tmp;
+        qputenv("CROW_GH", makeFakeGh(tmp).toUtf8());
+        Config config = Config::defaults();
+        Account account;
+        account.login = QStringLiteral("me");
+        QString error;
+
+        QCOMPARE(updateIndex(config, account, QStringLiteral("# One\n"), &error), IndexOutcome::Created);
+        QStringList log = calls(tmp);
+        QCOMPARE(log.size(), 3);   // look, make (private), write
+        QVERIFY(log.at(1).startsWith(QStringLiteral("api -X POST user/repos --input - ")));
+        QVERIFY(log.at(1).contains(QStringLiteral("\"private\":true")));
+        QVERIFY(log.at(2).startsWith(QStringLiteral("api -X PUT repos/me/GitHub-Index/contents/README.md")));
+        QVERIFY(!log.at(2).contains(QStringLiteral("\"sha\"")));
+
+        QCOMPARE(updateIndex(config, account, QStringLiteral("# One\n"), &error), IndexOutcome::Unchanged);
+        QCOMPARE(calls(tmp).size(), 5);   // look, read: no write
+
+        QCOMPARE(updateIndex(config, account, QStringLiteral("# Two\n"), &error), IndexOutcome::Updated);
+        QVERIFY(calls(tmp).last().contains(QStringLiteral("\"sha\":\"abc123\"")));
+
+        // A public project of that name is never written to.
+        writeFile(tmp.filePath(QStringLiteral("index-public")), "");
+        QCOMPARE(updateIndex(config, account, QStringLiteral("# Three\n"), &error), IndexOutcome::Failed);
+        QVERIFY(error.contains(QStringLiteral("isn't private")));
+        QVERIFY(!calls(tmp).last().contains(QStringLiteral("PUT")));
         qunsetenv("CROW_GH");
     }
 };

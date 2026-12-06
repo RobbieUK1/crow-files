@@ -76,6 +76,8 @@ target_link_libraries(crow_github_core PUBLIC crow_common Qt6::Core tomlplusplus
 qt_add_executable(crow-github github/main.cpp)
 target_link_libraries(crow-github PRIVATE crow_github_core)
 install(TARGETS crow-github RUNTIME DESTINATION bin)
+configure_file(packaging/crow-github.service.in crow-github.service @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/crow-github.service DESTINATION lib/systemd/user)
 
 # Test tool only: never installed.
 if(FUSE3_FOUND)
@@ -106,6 +108,7 @@ if(OMANTA_BUILD_TESTS)
     crow_test(tst_github)
     target_link_libraries(tst_github PRIVATE crow_github_core)
     set_target_properties(tst_github PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_github PRIVATE CROW_FAKE_GH="${CMAKE_SOURCE_DIR}/tests/crow/fake-gh.sh")
     crow_test(tst_thumbd)
     target_link_libraries(tst_thumbd PRIVATE crow_thumbd_core)
     find_program(DBUS_RUN_SESSION dbus-run-session)

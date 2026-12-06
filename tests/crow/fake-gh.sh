@@ -1,0 +1,21 @@
+#!/bin/sh
+D=$(dirname "$0")
+IN=$(cat)
+echo "$* $IN" >> "$D/calls.log"
+notfound() { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+case "$4" in
+  repos/me/GitHub-Index)
+    [ -e "$D/index-exists" ] || notfound
+    if [ -e "$D/index-public" ]; then echo '{"private":false}'; else echo '{"private":true}'; fi ;;
+  user/repos) touch "$D/index-exists"; echo '{}' ;;
+  repos/me/GitHub-Index/contents/README.md)
+    if [ "$3" = GET ]; then
+      [ -e "$D/readme" ] || notfound
+      printf '{"sha":"abc123","content":"%s"}\n' "$(cat "$D/readme")"
+    else
+      echo "$IN" | sed -n 's/.*"content":"\([^"]*\)".*/\1/p' > "$D/readme"; echo '{}'
+    fi ;;
+  repos/me/broken*) echo "gh: Validation Failed (HTTP 422)" >&2; exit 1 ;;
+  repos/me/*) echo '{}' ;;
+  *) exit 9 ;;
+esac

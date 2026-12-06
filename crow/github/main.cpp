@@ -1,12 +1,19 @@
 // crow-files: crow-github, the GitHub projects helper (spec: "GitHub projects").
-// Step 1: reads ~/GitHub and the owner's project list and shows what it
-// would do. The only thing it writes is stand-in folders (`fill`).
+// status / plan / index only read; fill makes stand-in folders; apply and
+// watch (the background service) write to GitHub.
 
 #include "GithubProjects.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QFileSystemWatcher>
+#include <QLockFile>
+#include <QStandardPaths>
 #include <QTextStream>
+#include <QTimer>
+
+#include <memory>
 
 using namespace crow::github;
 
@@ -32,7 +39,12 @@ void usage(QTextStream &s)
          "  fill     make a stand-in folder for each project not there yet\n"
          "           (in Unsorted, or Archive for archived projects)\n"
          "  plan     what would change on GitHub (nothing is changed)\n"
-         "  index    the index page's text\n\n"
+         "  index    the index page's text\n"
+         "  apply [PROJECT]\n"
+         "           make the changes on GitHub; with a project name, only\n"
+         "           that project (and the index page is left alone)\n"
+         "  watch    keep GitHub in step: follows moves in the folder and new\n"
+         "           projects on GitHub (run by the crow-github service)\n\n"
          "Settings: " << configPath() << "\n";
 }
 
@@ -51,6 +63,116 @@ void list(const QString &heading, const QStringList &items, int limit = -1)
     }
 }
 
+QString now() { return QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")); }
+
+// One run of the whole job: stand-ins for new projects, changes, the index.
+// Returns false when GitHub couldn't be reached at all.
+bool syncOnce(bool quietWhenNothing)
+{
+    const Config config = Config::load(configPath());
+    if (!config.error.isEmpty()) {
+        err() << "crow-github: " << config.error << "\n";
+        return false;
+    }
+    const Account account = fetchAccount();
+    if (!account.error.isEmpty()) {
+        err() << "crow-github: " << account.error << "\n";
+        return false;
+    }
+    State state = State::load(statePath());
+    Tree tree = scan(config);
+    Plan plan = makePlan(config, tree, account, state);
+    if (tree.rootExists && !plan.missing.isEmpty()) {
+        const FillResult filled = fill(config, plan, account);
+        for (const QString &dir : filled.created)
+            out() << now() << " new on GitHub, put in " << QDir(config.root).relativeFilePath(dir) << "\n";
+        for (const QString &p : filled.problems)
+            err() << now() << " " << p << "\n";
+        tree = scan(config);
+        plan = makePlan(config, tree, account, state);
+    }
+    if (!tree.rootExists) {
+        err() << now() << " " << config.root << " doesn't exist: nothing to do\n";
+        return true;
+    }
+    const ApplyResult applied = apply(plan, state, statePath());
+    for (const QString &d : applied.done)
+        out() << now() << " " << d << "\n";
+    for (const QString &f : applied.failed)
+        err() << now() << " " << f << "\n";
+    QString error;
+    switch (updateIndex(config, account, indexMarkdown(config, tree, account), &error)) {
+    case IndexOutcome::Unchanged:
+        if (!quietWhenNothing)
+            out() << now() << " index page already up to date\n";
+        break;
+    case IndexOutcome::Created:
+        out() << now() << " index page made: https://github.com/" << account.login << "/" << config.indexRepo << "\n";
+        break;
+    case IndexOutcome::Updated:
+        out() << now() << " index page updated\n";
+        break;
+    case IndexOutcome::Failed:
+        err() << now() << " index page: " << error << "\n";
+        break;
+    }
+    if (applied.done.isEmpty() && applied.failed.isEmpty() && !quietWhenNothing)
+        out() << now() << " nothing to change on GitHub\n";
+    return true;
+}
+
+// The service: a look after every quiet spell following a change in the
+// folder tree, and one every 10 minutes for changes on GitHub's side.
+class Watcher : public QObject
+{
+public:
+    Watcher()
+    {
+        m_settle.setSingleShot(true);
+        m_settle.setInterval(qEnvironmentVariableIntValue("CROW_GITHUB_SETTLE_MS") > 0
+                                 ? qEnvironmentVariableIntValue("CROW_GITHUB_SETTLE_MS") : 15000);
+        connect(&m_settle, &QTimer::timeout, this, &Watcher::run);
+        m_periodic.setInterval(10 * 60 * 1000);
+        connect(&m_periodic, &QTimer::timeout, this, &Watcher::run);
+        connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_settle.start(); });
+        m_periodic.start();
+        QTimer::singleShot(0, this, &Watcher::run);
+    }
+
+private:
+    void run()
+    {
+        m_settle.stop();
+        syncOnce(true);
+        out().flush();
+        err().flush();
+        watchFolders();
+    }
+
+    // Every group folder (where things get dropped) and the home folder itself.
+    void watchFolders()
+    {
+        const Config config = Config::load(configPath());
+        const Tree tree = scan(config);
+        QStringList dirs;
+        if (tree.rootExists) {
+            dirs << config.root;
+            for (const QString &g : tree.groups)
+                dirs << config.root + QLatin1Char('/') + g;
+        } else {
+            dirs << QFileInfo(config.root).absolutePath();   // wait for it to appear
+        }
+        const QStringList old = m_watcher.directories();
+        if (!old.isEmpty())
+            m_watcher.removePaths(old);
+        m_watcher.addPaths(dirs);
+    }
+
+    QFileSystemWatcher m_watcher;
+    QTimer m_settle;
+    QTimer m_periodic;
+};
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -58,17 +180,47 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("crow-github"));
     const QStringList args = app.arguments().mid(1);
-    if (args.size() != 1 || args.first() == QLatin1String("--help") || args.first() == QLatin1String("-h")) {
-        usage(args.isEmpty() || args.size() > 1 ? err() : out());
-        return args.size() == 1 ? 0 : 2;
+    const QString command = args.value(0);
+    const QStringList commands { QStringLiteral("status"), QStringLiteral("fill"), QStringLiteral("plan"),
+                                 QStringLiteral("index"), QStringLiteral("apply"), QStringLiteral("watch") };
+    if (command == QLatin1String("--help") || command == QLatin1String("-h")) {
+        usage(out());
+        return 0;
     }
-    const QString command = args.first();
-    if (command != QLatin1String("status") && command != QLatin1String("fill")
-        && command != QLatin1String("plan") && command != QLatin1String("index")) {
-        err() << "crow-github: unknown command \"" << command << "\"\n\n";
+    const int allowed = command == QLatin1String("apply") ? 2 : 1;
+    if (!commands.contains(command) || args.size() > allowed) {
+        if (!command.isEmpty())
+            err() << "crow-github: unknown command \"" << args.join(QLatin1Char(' ')) << "\"\n\n";
         usage(err());
         return 2;
     }
+
+    // Only one crow-github changes things at a time (the service, or a command).
+    std::unique_ptr<QLockFile> lock;
+    if (command == QLatin1String("fill") || command == QLatin1String("apply") || command == QLatin1String("watch")) {
+        const QString runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+        lock = std::make_unique<QLockFile>(QStringLiteral("%1/crow-github-%2.lock").arg(
+            runtime.isEmpty() ? QDir::tempPath() : runtime,
+            QString::number(qHash(statePath()), 16)));
+        lock->setStaleLockTime(0);
+        if (!lock->tryLock(command == QLatin1String("watch") ? 0 : 60000)) {
+            err() << "crow-github: "
+                  << (command == QLatin1String("watch")
+                          ? "another crow-github is already at work"
+                          : "the crow-github service (or another crow-github) is at work; the service makes the changes itself")
+                  << "\n";
+            return 1;
+        }
+    }
+
+    if (command == QLatin1String("watch")) {
+        out() << now() << " watching " << Config::load(configPath()).root << "\n";
+        out().flush();
+        Watcher watcher;
+        return app.exec();
+    }
+    if (command == QLatin1String("apply") && args.size() == 1)
+        return syncOnce(false) ? 0 : 1;
 
     const Config config = Config::load(configPath());
     if (!config.error.isEmpty()) {
@@ -91,6 +243,26 @@ int main(int argc, char **argv)
     if (command == QLatin1String("index")) {
         out() << indexMarkdown(config, tree, account);
         return 0;
+    }
+
+    if (command == QLatin1String("apply")) {
+        const QString only = args.at(1);
+        State state = State::load(statePath());
+        bool known = false;
+        for (const Placed &p : tree.projects)
+            known = known || p.repo.section(QLatin1Char('/'), 1).compare(only, Qt::CaseInsensitive) == 0;
+        if (!known) {
+            err() << "crow-github: no project called \"" << only << "\" in " << config.root << "\n";
+            return 1;
+        }
+        const ApplyResult applied = apply(plan, state, statePath(), only);
+        for (const QString &d : applied.done)
+            out() << "Changed on GitHub: " << d << "\n";
+        for (const QString &f : applied.failed)
+            err() << "Failed: " << f << "\n";
+        if (applied.done.isEmpty() && applied.failed.isEmpty())
+            out() << only << ": nothing to change.\n";
+        return applied.failed.isEmpty() ? 0 : 1;
     }
 
     if (command == QLatin1String("fill")) {
@@ -135,18 +307,8 @@ int main(int argc, char **argv)
     else
         out() << "On GitHub, " << plan.changes.size() << " project" << (plan.changes.size() == 1 ? "" : "s")
               << " would change (nothing has been changed):\n";
-    for (const Change &c : plan.changes) {
-        QStringList what;
-        if (c.archived && !*c.archived)
-            what << QStringLiteral("un-archive");
-        if (!c.addTopics.isEmpty())
-            what << QStringLiteral("add topics %1").arg(c.addTopics.join(QStringLiteral(", ")));
-        if (!c.removeTopics.isEmpty())
-            what << QStringLiteral("remove topics %1").arg(c.removeTopics.join(QStringLiteral(", ")));
-        if (c.archived && *c.archived)
-            what << QStringLiteral("archive");
-        out() << "  " << root.relativeFilePath(c.path) << ": " << what.join(QStringLiteral("; ")) << "\n";
-    }
+    for (const Change &c : plan.changes)
+        out() << "  " << root.relativeFilePath(c.path) << ": " << describe(c) << "\n";
     list(QStringLiteral("Not in the folder yet"), plan.missing, 15);
     list(QStringLiteral("Needs a look (left unchanged)"), plan.problems);
     return 0;

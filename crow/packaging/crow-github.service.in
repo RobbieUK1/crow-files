@@ -1,0 +1,17 @@
+[Unit]
+Description=Crow Files: keep GitHub in step with the ~/GitHub folders
+Documentation=https://github.com/RobbieUK1/crow-files
+PartOf=graphical-session.target
+After=graphical-session.target
+
+# Not started by default: writing to GitHub is switched on by the owner
+# (systemctl --user enable --now crow-github, or Preferences later).
+[Service]
+ExecStart=@CMAKE_INSTALL_PREFIX@/bin/crow-github watch
+Restart=on-failure
+RestartSec=60
+Nice=10
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

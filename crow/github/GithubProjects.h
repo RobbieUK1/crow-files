@@ -136,4 +136,28 @@ FillResult fill(const Config &config, const Plan &plan, const Account &account);
 // The index page's README text.
 QString indexMarkdown(const Config &config, const Tree &tree, const Account &account);
 
+// --- Writing to GitHub (step 2) ---------------------------------------------
+// Blocking, through `gh api`: for the command and the service, never a UI thread.
+
+struct ApplyResult
+{
+    QStringList done;     // "name: add topics x, y" …
+    QStringList failed;   // "name: why"
+};
+
+// Makes the plan's changes on GitHub: un-archive, then topics, then archive.
+// With `only` set (a project name), changes that project alone. The state
+// (topics the helper added) is updated and saved after each project.
+ApplyResult apply(const Plan &plan, State &state, const QString &stateFile, const QString &only = {});
+
+// Describes one change in words ("add topics x; archive").
+QString describe(const Change &change);
+
+enum class IndexOutcome { Unchanged, Created, Updated, Failed };
+
+// Writes the index page's README to the owner's private index project,
+// making the project (private) if it doesn't exist. Refuses to write to a
+// public project of that name, since the page lists private projects.
+IndexOutcome updateIndex(const Config &config, const Account &account, const QString &markdown, QString *error);
+
 } // namespace crow::github

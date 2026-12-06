@@ -145,14 +145,20 @@ QList<Repo> parseRepoList(const QByteArray &json, QString *error)
 
 namespace {
 
-bool runGh(const QStringList &args, int timeoutMs, QByteArray *out, QString *error)
+bool runGh(const QStringList &args, int timeoutMs, QByteArray *out, QString *error,
+           const QByteArray &input = {}, bool *notFound = nullptr)
 {
+    if (notFound)
+        *notFound = false;
     QProcess gh;
     gh.start(ghProgram(), args);
     if (!gh.waitForStarted(5000)) {
         *error = QStringLiteral("the GitHub CLI (gh) isn't installed");
         return false;
     }
+    if (!input.isNull())
+        gh.write(input);
+    gh.closeWriteChannel();
     if (!gh.waitForFinished(timeoutMs)) {
         gh.kill();
         gh.waitForFinished(2000);
@@ -161,6 +167,8 @@ bool runGh(const QStringList &args, int timeoutMs, QByteArray *out, QString *err
     }
     if (gh.exitStatus() != QProcess::NormalExit || gh.exitCode() != 0) {
         const QString said = QString::fromUtf8(gh.readAllStandardError()).trimmed();
+        if (notFound)
+            *notFound = said.contains(QLatin1String("HTTP 404"));
         *error = said.contains(QLatin1String("auth login"))
                      ? QStringLiteral("not signed in to GitHub (run: gh auth login)")
                      : QStringLiteral("gh failed: %1").arg(said.isEmpty() ? QStringLiteral("no reason given") : said.section(QLatin1Char('\n'), 0, 0));
@@ -651,6 +659,137 @@ QString indexMarkdown(const Config &config, const Tree &tree, const Account &acc
         md += QStringLiteral("\n## Not in a folder\n\n");
     write(top, {});
     return md;
+}
+
+// --- Writing to GitHub ------------------------------------------------------
+
+namespace {
+
+constexpr int kWriteTimeoutMs = 30000;
+
+bool ghApi(const QString &method, const QString &endpoint, const QJsonObject &body,
+           QByteArray *out, QString *error, bool *notFound = nullptr)
+{
+    QStringList args { QStringLiteral("api"), QStringLiteral("-X"), method, endpoint };
+    QByteArray input;
+    if (!body.isEmpty()) {
+        args << QStringLiteral("--input") << QStringLiteral("-");
+        input = QJsonDocument(body).toJson(QJsonDocument::Compact);
+    }
+    return runGh(args, kWriteTimeoutMs, out, error, input, notFound);
+}
+
+} // namespace
+
+QString describe(const Change &change)
+{
+    QStringList what;
+    if (change.archived && !*change.archived)
+        what << QStringLiteral("un-archive");
+    if (!change.addTopics.isEmpty())
+        what << QStringLiteral("add topics %1").arg(change.addTopics.join(QStringLiteral(", ")));
+    if (!change.removeTopics.isEmpty())
+        what << QStringLiteral("remove topics %1").arg(change.removeTopics.join(QStringLiteral(", ")));
+    if (change.archived && *change.archived)
+        what << QStringLiteral("archive");
+    return what.join(QStringLiteral("; "));
+}
+
+ApplyResult apply(const Plan &plan, State &state, const QString &stateFile, const QString &only)
+{
+    ApplyResult result;
+    for (const Change &change : plan.changes) {
+        const QString name = change.repo.section(QLatin1Char('/'), 1);
+        if (!only.isEmpty() && !sameName(name, only) && !sameName(change.repo, only))
+            continue;
+        const QString endpoint = QStringLiteral("repos/") + change.repo;
+        QByteArray out;
+        QString error;
+
+        if (change.archived && !*change.archived
+            && !ghApi(QStringLiteral("PATCH"), endpoint, { { QStringLiteral("archived"), false } }, &out, &error)) {
+            result.failed << QStringLiteral("%1: couldn't un-archive (%2)").arg(name, error);
+            continue;
+        }
+        if (!change.addTopics.isEmpty() || !change.removeTopics.isEmpty()) {
+            if (!ghApi(QStringLiteral("PUT"), endpoint + QStringLiteral("/topics"),
+                       { { QStringLiteral("names"), QJsonArray::fromStringList(change.topics) } }, &out, &error)) {
+                result.failed << QStringLiteral("%1: couldn't change topics (%2)").arg(name, error);
+                continue;
+            }
+            QStringList added = state.added.value(key(change.repo));
+            for (const QString &t : change.removeTopics)
+                added.removeAll(t);
+            for (const QString &t : change.addTopics)
+                if (!added.contains(t))
+                    added << t;
+            state.added.insert(key(change.repo), added);
+            QString saveError;
+            if (!state.save(stateFile, &saveError))
+                result.failed << QStringLiteral("couldn't save %1 (%2)").arg(stateFile, saveError);
+        }
+        if (change.archived && *change.archived
+            && !ghApi(QStringLiteral("PATCH"), endpoint, { { QStringLiteral("archived"), true } }, &out, &error)) {
+            result.failed << QStringLiteral("%1: couldn't archive (%2)").arg(name, error);
+            continue;
+        }
+        result.done << QStringLiteral("%1: %2").arg(name, describe(change));
+    }
+    return result;
+}
+
+IndexOutcome updateIndex(const Config &config, const Account &account, const QString &markdown, QString *error)
+{
+    const QString repo = account.login + QLatin1Char('/') + config.indexRepo;
+    QByteArray out;
+    bool notFound = false;
+    bool created = false;
+    if (ghApi(QStringLiteral("GET"), QStringLiteral("repos/") + repo, {}, &out, error, &notFound)) {
+        if (!QJsonDocument::fromJson(out).object().value(QLatin1String("private")).toBool()) {
+            *error = QStringLiteral("%1 isn't private, so the index (which lists private projects) wasn't written to it").arg(repo);
+            return IndexOutcome::Failed;
+        }
+    } else if (notFound) {
+        const QJsonObject body {
+            { QStringLiteral("name"), config.indexRepo },
+            { QStringLiteral("private"), true },
+            { QStringLiteral("description"), QStringLiteral("My GitHub projects, filed in folders. Kept up to date by Crow Files.") },
+            { QStringLiteral("has_issues"), false },
+            { QStringLiteral("has_projects"), false },
+            { QStringLiteral("has_wiki"), false },
+        };
+        if (!ghApi(QStringLiteral("POST"), QStringLiteral("user/repos"), body, &out, error))
+            return IndexOutcome::Failed;
+        created = true;
+    } else {
+        return IndexOutcome::Failed;
+    }
+
+    const QString readme = QStringLiteral("repos/%1/contents/README.md").arg(repo);
+    QString sha;
+    if (!created) {
+        QString readError;
+        if (ghApi(QStringLiteral("GET"), readme, {}, &out, &readError, &notFound)) {
+            const QJsonObject file = QJsonDocument::fromJson(out).object();
+            sha = file.value(QLatin1String("sha")).toString();
+            const QByteArray current = QByteArray::fromBase64(
+                file.value(QLatin1String("content")).toString().remove(QLatin1Char('\n')).toLatin1());
+            if (current == markdown.toUtf8())
+                return IndexOutcome::Unchanged;
+        } else if (!notFound) {   // not found: an empty project, or no README yet
+            *error = readError;
+            return IndexOutcome::Failed;
+        }
+    }
+    QJsonObject body {
+        { QStringLiteral("message"), QStringLiteral("Update the index from the folders") },
+        { QStringLiteral("content"), QString::fromLatin1(markdown.toUtf8().toBase64()) },
+    };
+    if (!sha.isEmpty())
+        body.insert(QStringLiteral("sha"), sha);
+    if (!ghApi(QStringLiteral("PUT"), readme, body, &out, error))
+        return IndexOutcome::Failed;
+    return created ? IndexOutcome::Created : IndexOutcome::Updated;
 }
 
 } // namespace crow::github
