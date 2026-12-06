@@ -1065,6 +1065,15 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
     // ---- crow-files: the owner's own menu commands (menus.toml) -----------
 
     function crowRunCommand(entry, context) {
+        // crow-files: an entry that asks for text first (GitHub's Rename…).
+        if (entry.ask && context.input === undefined) {
+            crowAskPrompt.entry = entry;
+            crowAskPrompt.context = context;
+            crowAskPrompt.prompt = entry.askPrompt || entry.label;
+            crowAskPrompt.initialText = entry.askInitial || "";
+            crowAskPrompt.ask();
+            return;
+        }
         if (entry.confirm) {
             crowCommandConfirm.entry = entry;
             crowCommandConfirm.context = context;
@@ -1095,6 +1104,21 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             if (problem !== "")
                 root.flash(problem);
         }
+    }
+
+    // crow-files: the text an asking entry wants; then on as usual (confirm, run).
+    PromptDialog {
+        id: crowAskPrompt
+        objectName: "crowAskPrompt"
+        property var entry: null
+        property var context: ({})
+        onAccepted_: text => {
+            const e = Object.assign({}, entry);
+            if (e.confirmMessage)
+                e.confirmMessage = e.confirmMessage.split("{name}").join(text);
+            root.crowRunCommand(e, Object.assign({}, context, { input: text }));
+        }
+        onRejected: root.returnFocusToView()
     }
 
     // crow-files: GitHub downloads report in the status line; the line stays

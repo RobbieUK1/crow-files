@@ -1805,6 +1805,39 @@ void TestQmlViews::crowGithubDownloadFromTheMenu()
     QTest::qWait(300);
     QVERIFY(!QFile::exists(tree.filePath("calls.log")));   // cancelled: nothing sent
 
+    // Rename on GitHub…: the name first (starting from the current one), then
+    // the question with the new address, then the folder follows.
+    QQuickItem *rename = nullptr;
+    QMetaObject::invokeMethod(menu, "popup");
+    QTRY_VERIFY(menu->property("opened").toBool());
+    for (int i = 0; i < menu->property("count").toInt(); ++i) {
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+        if (item && item->property("text").toString() == QStringLiteral("Rename on GitHub…"))
+            rename = item;
+    }
+    QVERIFY(rename);
+    QObject *ask = nullptr;
+    for (QObject *child : window->findChildren<QObject *>())
+        if (child->objectName() == QLatin1String("crowAskPrompt"))
+            ask = child;
+    QVERIFY(ask);
+    QVERIFY(QMetaObject::invokeMethod(rename, "click"));
+    QTRY_VERIFY(ask->property("opened").toBool());
+    QCOMPARE(ask->property("initialText").toString(), QStringLiteral("proj"));
+    QVERIFY(QMetaObject::invokeMethod(ask, "accepted_", Q_ARG(QString, QStringLiteral("proj2"))));
+    QVERIFY(QMetaObject::invokeMethod(ask, "close"));
+    QTRY_VERIFY(confirm->property("opened").toBool());
+    QVERIFY2(confirm->property("message").toString().contains(QStringLiteral("https://github.com/me/proj2")),
+             qPrintable(confirm->property("message").toString()));
+    QCOMPARE(confirm->property("confirmText").toString(), QStringLiteral("Rename"));
+    QVERIFY(QMetaObject::invokeMethod(confirm, "confirmed"));
+    QVERIFY(QMetaObject::invokeMethod(confirm, "close"));
+    const QString renamed = root + QStringLiteral("/Omarchy/proj2");
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(renamed + QStringLiteral("/main.c")), 15000);
+    QVERIFY(!QFileInfo::exists(standIn));
+    QTRY_VERIFY(window->property("flashText").toString().startsWith(QStringLiteral("Renamed to proj2")));
+
     qunsetenv("CROW_GH");
     qunsetenv("FAKE_GH_BARE");
     qunsetenv("CROW_GITHUB_BIN");

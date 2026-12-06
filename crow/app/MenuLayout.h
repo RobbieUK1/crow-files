@@ -131,6 +131,7 @@ struct MenuContext
     QList<Item> items;
     QString folder;
     QString section; // the sidebar entry's section ("Bookmarks"…)
+    QString input;   // what the owner typed, for an entry that asks (GitHub's Rename…)
     static MenuContext fromVariant(const QVariantMap &map);
 };
 

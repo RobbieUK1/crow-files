@@ -670,6 +670,73 @@ private Q_SLOTS:
         QCOMPARE(back.value(QStringLiteral("/x/a")).repo, QStringLiteral("me/a"));
         QVERIFY(back.value(QStringLiteral("/x/a")).isPrivate);
     }
+
+    void renameFollowsHere()
+    {
+        QTemporaryDir tmp(QCoreApplication::applicationDirPath() + QStringLiteral("/tst_github-XXXXXX"));
+        qputenv("CROW_GH", makeFakeGh(tmp).toUtf8());
+        const QByteArray savedState = qgetenv("CROW_GITHUB_STATE");
+        qputenv("CROW_GITHUB_STATE", tmp.filePath(QStringLiteral("state.json")).toUtf8());
+        auto restore = qScopeGuard([&] { qputenv("CROW_GITHUB_STATE", savedState); });
+        const QString root = tmp.filePath(QStringLiteral("GitHub"));
+
+        // A stand-in named after its project: note, folder and helper's notes follow.
+        const QString tool = root + QStringLiteral("/Linux/tool");
+        makeStandIn(tool, QStringLiteral("me/tool"));
+        State state;
+        state.added.insert(QStringLiteral("me/tool"), { QStringLiteral("linux") });
+        state.save(statePath());
+        saveProjectsCache(projectsCachePath(), { { tool, ProjectInfo { QStringLiteral("me/tool"), QStringLiteral("https://github.com/me/tool"), true, false } } });
+        RenameResult r;
+        QString error;
+        QVERIFY2(renameProject(tool, QStringLiteral("better-tool"), &r, &error), qPrintable(error));
+        QVERIFY(calls(tmp).contains(QStringLiteral("api -X PATCH repos/me/tool --input - {\"name\":\"better-tool\"}")));
+        QCOMPARE(r.newRepo, QStringLiteral("me/better-tool"));
+        QCOMPARE(r.dir, root + QStringLiteral("/Linux/better-tool"));
+        QVERIFY(!QFileInfo::exists(tool));
+        QCOMPARE(readStandIn(r.dir), QStringLiteral("me/better-tool"));
+        QCOMPARE(State::load(statePath()).added.value(QStringLiteral("me/better-tool")), QStringList { QStringLiteral("linux") });
+        QVERIFY(!State::load(statePath()).added.contains(QStringLiteral("me/tool")));
+        const auto cache = loadProjectsCache(projectsCachePath());
+        QCOMPARE(cache.value(r.dir).url, QStringLiteral("https://github.com/me/better-tool"));
+        QVERIFY(cache.value(r.dir).isPrivate);
+        QVERIFY(!cache.contains(tool));
+
+        // A download: its link follows, in the same form (ssh stays ssh).
+        const QString proj = root + QStringLiteral("/Linux/proj");
+        QDir().mkpath(proj);
+        QVERIFY(git(proj, { QStringLiteral("init"), QStringLiteral("--quiet") }));
+        QVERIFY(git(proj, { QStringLiteral("remote"), QStringLiteral("add"), QStringLiteral("origin"), QStringLiteral("git@github.com:me/proj.git") }));
+        QVERIFY2(renameProject(proj, QStringLiteral("proj2"), &r, &error), qPrintable(error));
+        QCOMPARE(originUrl(root + QStringLiteral("/Linux/proj2")), QStringLiteral("git@github.com:me/proj2.git"));
+
+        // A folder with a name of its own keeps it; so does one whose new name is taken here.
+        const QString own = root + QStringLiteral("/Linux/my-theme");
+        makeStandIn(own, QStringLiteral("me/theme"));
+        QVERIFY(renameProject(own, QStringLiteral("theme2"), &r, &error));
+        QCOMPARE(r.dir, own);
+        QCOMPARE(readStandIn(own), QStringLiteral("me/theme2"));
+        makeStandIn(root + QStringLiteral("/Linux/a"), QStringLiteral("me/a"));
+        QDir().mkpath(root + QStringLiteral("/Linux/b"));
+        QVERIFY(renameProject(root + QStringLiteral("/Linux/a"), QStringLiteral("b"), &r, &error));
+        QCOMPARE(r.dir, root + QStringLiteral("/Linux/a"));
+        QVERIFY(r.note.contains(QStringLiteral("already a folder called b")));
+
+        // Refused, with nothing sent: a bad name, an archived project; and a name GitHub won't take.
+        QFile::remove(tmp.filePath(QStringLiteral("calls.log")));
+        QVERIFY(!renameProject(root + QStringLiteral("/Linux/a"), QStringLiteral("has space"), &r, &error));
+        QVERIFY(error.contains(QStringLiteral("no spaces")));
+        QVERIFY(calls(tmp).isEmpty());
+        QVERIFY(!isValidProjectName(QStringLiteral("x.git")) && !isValidProjectName(QStringLiteral("..")) && isValidProjectName(QStringLiteral("a.b_c-1")));
+        makeStandIn(root + QStringLiteral("/Archived/frozen"), QStringLiteral("me/frozen"));
+        QVERIFY(!renameProject(root + QStringLiteral("/Archived/frozen"), QStringLiteral("thawed"), &r, &error));
+        QVERIFY(error.contains(QStringLiteral("archived")));
+        QVERIFY(!calls(tmp).join('\n').contains(QStringLiteral("PATCH")));
+        makeStandIn(root + QStringLiteral("/Linux/broken"), QStringLiteral("me/broken"));
+        QVERIFY(!renameProject(root + QStringLiteral("/Linux/broken"), QStringLiteral("fixed"), &r, &error));
+        QVERIFY(error.contains(QStringLiteral("already has a project called fixed")));
+        QCOMPARE(readStandIn(root + QStringLiteral("/Linux/broken")), QStringLiteral("me/broken"));   // untouched
+    }
 };
 
 QTEST_GUILESS_MAIN(TestGithub)

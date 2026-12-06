@@ -486,6 +486,7 @@ MenuContext MenuContext::fromVariant(const QVariantMap &map)
     MenuContext c;
     c.folder = map.value(QStringLiteral("folder")).toString();
     c.section = map.value(QStringLiteral("section")).toString();
+    c.input = map.value(QStringLiteral("input")).toString();
     for (const QVariant &v : map.value(QStringLiteral("items")).toList()) {
         const QVariantMap m = v.toMap();
         Item item;

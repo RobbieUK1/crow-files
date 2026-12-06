@@ -297,6 +297,21 @@ QVariantList GithubFeature::menuEntries(const QString &menu, const MenuContext &
             QVariantMap e = it->isPrivate
                 ? entry(QStringLiteral("github/public"), tr("Make Public on GitHub…"), QStringLiteral("security-low-symbolic"))
                 : entry(QStringLiteral("github/private"), tr("Make Private on GitHub…"), QStringLiteral("security-high-symbolic"));
+            QVariantMap rename = entry(QStringLiteral("github/rename"), tr("Rename on GitHub…"), QStringLiteral("edit-rename-symbolic"));
+            const QString repoName = it->repo.section(QLatin1Char('/'), 1);
+            const QString owner = it->repo.section(QLatin1Char('/'), 0, 0);
+            rename.insert(QStringLiteral("ask"), true);
+            rename.insert(QStringLiteral("askPrompt"), tr("New name on GitHub for “%1”").arg(repoName));
+            rename.insert(QStringLiteral("askInitial"), repoName);
+            rename.insert(QStringLiteral("confirm"), true);
+            rename.insert(QStringLiteral("confirmButton"), tr("Rename"));
+            // {name}: what the owner types.
+            rename.insert(QStringLiteral("confirmMessage"),
+                tr("Rename “%1” to “{name}” on GitHub?\n\nIts address becomes https://github.com/%2/{name}. "
+                   "GitHub sends the old address on to the new one, but links written out by hand "
+                   "(in a README, or an install command) may need changing. The folder here is renamed to match.\n\n"
+                   "Now: %3").arg(repoName, owner, it->url));
+            out << rename;
             e.insert(QStringLiteral("confirm"), true);
             e.insert(QStringLiteral("confirmButton"), it->isPrivate ? tr("Make Public") : tr("Make Private"));
             e.insert(QStringLiteral("confirmMessage"), it->isPrivate
@@ -332,7 +347,11 @@ QString GithubFeature::run(const QString &key, const MenuContext &context)
         startJob(QStringList { QStringLiteral("download") } + paths, context.folder);
     else if (key == QLatin1String("github/remove"))
         startJob(QStringList { QStringLiteral("remove-download") } + paths, context.folder);
-    else if (key == QLatin1String("github/public") || key == QLatin1String("github/private"))
+    else if (key == QLatin1String("github/rename")) {
+        if (context.input.trimmed().isEmpty())
+            return tr("No new name given.");
+        startJob({ QStringLiteral("rename"), paths.first(), context.input.trimmed() }, context.folder);
+    } else if (key == QLatin1String("github/public") || key == QLatin1String("github/private"))
         startJob({ QStringLiteral("visibility"), paths.first(),
                    key == QLatin1String("github/public") ? QStringLiteral("public") : QStringLiteral("private") },
                  context.folder);

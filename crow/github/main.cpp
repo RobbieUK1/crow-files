@@ -58,6 +58,8 @@ void usage(QTextStream &s)
          "           each in place of its stand-in (as they are, nothing lost)\n"
          "  visibility FOLDER public|private\n"
          "           make a project public or private on GitHub\n"
+         "  rename FOLDER NEW-NAME\n"
+         "           rename a project on GitHub (and its folder here)\n"
          "  open FOLDER\n"
          "           open the project's page on GitHub\n\n"
          "Settings: " << configPath() << "\n";
@@ -217,7 +219,7 @@ int main(int argc, char **argv)
     const QStringList commands { QStringLiteral("status"), QStringLiteral("fill"), QStringLiteral("plan"),
                                  QStringLiteral("index"), QStringLiteral("apply"), QStringLiteral("watch"),
                                  QStringLiteral("download"), QStringLiteral("remove-download"), QStringLiteral("open"),
-                                 QStringLiteral("move-in"), QStringLiteral("visibility") };
+                                 QStringLiteral("move-in"), QStringLiteral("visibility"), QStringLiteral("rename") };
     if (command == QLatin1String("--help") || command == QLatin1String("-h")) {
         usage(out());
         return 0;
@@ -225,8 +227,14 @@ int main(int argc, char **argv)
     const bool takesFolders = command == QLatin1String("download") || command == QLatin1String("remove-download")
                               || command == QLatin1String("move-in");
     const int allowed = command == QLatin1String("apply") || command == QLatin1String("open") ? 2
-                        : command == QLatin1String("visibility") ? 3 : takesFolders ? INT_MAX : 1;
+                        : command == QLatin1String("visibility") || command == QLatin1String("rename") ? 3
+                        : takesFolders ? INT_MAX : 1;
     const int needed = takesFolders || command == QLatin1String("open") ? 2 : 1;
+    if ((command == QLatin1String("rename") && args.size() != 3)
+        || (command == QLatin1String("visibility") && args.size() != 3)) {
+        usage(err());
+        return 2;
+    }
     if (command == QLatin1String("visibility")
         && (args.size() != 3 || (args.at(2) != QLatin1String("public") && args.at(2) != QLatin1String("private")))) {
         usage(err());
@@ -294,6 +302,21 @@ int main(int argc, char **argv)
         else
             out() << "Downloaded " << done << " of " << targets.size() << ". Couldn't download " << failed.join(QStringLiteral("; ")) << ".\n";
         return failed.isEmpty() ? 0 : 1;
+    }
+
+    if (command == QLatin1String("rename")) {
+        const QString oldName = QFileInfo(args.at(1)).fileName();
+        out() << "Renaming " << oldName << " to " << args.at(2) << " on GitHub…\n";
+        out().flush();
+        RenameResult result;
+        QString error;
+        if (!renameProject(args.at(1), args.at(2), &result, &error)) {
+            out() << "Couldn't rename " << oldName << ": " << error << "\n";
+            return 1;
+        }
+        out() << "Renamed to " << result.newRepo.section(QLatin1Char('/'), 1) << ": https://github.com/" << result.newRepo
+              << (result.note.isEmpty() ? QString() : QStringLiteral(" (") + result.note + QLatin1Char(')')) << "\n";
+        return 0;
     }
 
     if (command == QLatin1String("visibility")) {

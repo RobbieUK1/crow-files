@@ -167,7 +167,13 @@ private Q_SLOTS:
         QVERIFY(pub.value(QStringLiteral("confirm")).toBool());
         QCOMPARE(pub.value(QStringLiteral("confirmButton")).toString(), QStringLiteral("Make Public"));
         QVERIFY(pub.value(QStringLiteral("confirmMessage")).toString().contains(QStringLiteral("https://github.com/me/a")));
-        QVERIFY(!labels(feature.menuEntries(f, context(group, { { b, QStringLiteral("standin") } }))).join(QString()).contains(QStringLiteral("Make")));   // archived
+        // Rename on GitHub…: asks for the name (starting from the current one), then confirms.
+        const QVariantMap ren = withVis.at(withVis.size() - 2).toMap();
+        QCOMPARE(ren.value(QStringLiteral("label")).toString(), QStringLiteral("Rename on GitHub…"));
+        QVERIFY(ren.value(QStringLiteral("ask")).toBool() && ren.value(QStringLiteral("confirm")).toBool());
+        QCOMPARE(ren.value(QStringLiteral("askInitial")).toString(), QStringLiteral("a"));
+        QVERIFY(ren.value(QStringLiteral("confirmMessage")).toString().contains(QStringLiteral("https://github.com/me/{name}")));
+        QVERIFY(!labels(feature.menuEntries(f, context(group, { { b, QStringLiteral("standin") } }))).join(QString()).contains(QStringLiteral("GitHub…")));   // archived: neither
         feature.setProjects({ { a, github::ProjectInfo { QStringLiteral("me/a"), QStringLiteral("https://github.com/me/a"), false, false } } });
         QCOMPARE(labels(feature.menuEntries(f, context(group, { { a, QStringLiteral("project") } }))).last(), QStringLiteral("Make Private on GitHub…"));
         QCOMPARE(labels(feature.menuEntries(f, context(group, { { a, QStringLiteral("project") }, { b, QStringLiteral("project") } }))),

@@ -1201,4 +1201,106 @@ bool setVisibility(const QString &repo, bool makePublic, QString *error)
                  &out, error);
 }
 
+// --- Renaming ----------------------------------------------------------------
+
+bool isValidProjectName(const QString &name)
+{
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9._-]{1,100}$"));
+    return re.match(name).hasMatch() && name != QLatin1String(".") && name != QLatin1String("..")
+           && !name.endsWith(QLatin1String(".git"), Qt::CaseInsensitive);
+}
+
+bool renameProject(const QString &dirIn, const QString &newName, RenameResult *result, QString *error)
+{
+    const QString dir = QDir::cleanPath(QFileInfo(dirIn).absoluteFilePath());
+    const QString url = projectUrl(dir);
+    if (url.isEmpty()) {
+        *error = QStringLiteral("%1 isn't a GitHub project folder").arg(QFileInfo(dir).fileName());
+        return false;
+    }
+    const QString oldRepo = url.mid(QStringLiteral("https://github.com/").size());
+    const QString owner = oldRepo.section(QLatin1Char('/'), 0, 0);
+    const QString oldName = oldRepo.section(QLatin1Char('/'), 1);
+    if (!isValidProjectName(newName)) {
+        *error = QStringLiteral("“%1” can't be a GitHub project name: use letters, numbers, - _ and . only (no spaces)").arg(newName);
+        return false;
+    }
+    if (newName == oldName) {
+        *error = QStringLiteral("it's already called %1").arg(oldName);
+        return false;
+    }
+
+    QByteArray out;
+    if (!ghApi(QStringLiteral("GET"), QStringLiteral("repos/") + oldRepo, {}, &out, error))
+        return false;
+    if (QJsonDocument::fromJson(out).object().value(QLatin1String("archived")).toBool()) {
+        *error = QStringLiteral("%1 is archived, and GitHub keeps archived projects as they are: move it out of Archived first").arg(oldName);
+        return false;
+    }
+    QString patchError;
+    if (!ghApi(QStringLiteral("PATCH"), QStringLiteral("repos/") + oldRepo, { { QStringLiteral("name"), newName } }, &out, &patchError)) {
+        *error = patchError.contains(QLatin1String("422"))
+                     ? QStringLiteral("GitHub already has a project called %1 (or won't take that name)").arg(newName)
+                     : patchError;
+        return false;
+    }
+    QString newRepo = QJsonDocument::fromJson(out).object().value(QLatin1String("full_name")).toString();
+    if (newRepo.isEmpty())
+        newRepo = owner + QLatin1Char('/') + newName;
+    result->oldRepo = oldRepo;
+    result->newRepo = newRepo;
+    result->dir = dir;
+    QStringList notes;
+
+    // The folder's own link to the project.
+    if (isStandIn(dir)) {
+        if (!writeStandIn(dir, newRepo))
+            notes << QStringLiteral("couldn't update the folder's note (GitHub forwards the old name, so it still works)");
+    } else {
+        const QString origin = originUrl(dir);
+        static const QRegularExpression tail(QStringLiteral("([/:])([^/:]+)/([^/]+?)(\\.git)?/?$"));
+        QString newOrigin = origin;
+        newOrigin.replace(tail, QStringLiteral("\\1\\2/") + newRepo.section(QLatin1Char('/'), 1) + QStringLiteral("\\4"));
+        QProcess git;
+        git.start(QStringLiteral("git"), { QStringLiteral("-C"), dir, QStringLiteral("remote"), QStringLiteral("set-url"),
+                                           QStringLiteral("origin"), newOrigin });
+        if (!git.waitForFinished(30000) || git.exitCode() != 0)
+            notes << QStringLiteral("couldn't update the download's link (GitHub forwards the old address, so it still works)");
+    }
+
+    // The folder's name, when it was the project's name.
+    const QFileInfo info(dir);
+    if (sameName(info.fileName(), oldName)) {
+        const QString target = info.absolutePath() + QLatin1Char('/') + newName;
+        const bool caseOnly = sameName(newName, info.fileName());
+        if (!caseOnly && QFileInfo::exists(target)) {
+            notes << QStringLiteral("there is already a folder called %1 here, so this folder kept its name").arg(newName);
+        } else {
+            const QString step = info.absolutePath() + QStringLiteral("/.") + newName + QStringLiteral(".crow-rename");
+            bool ok = caseOnly ? (QDir().rename(dir, step) && QDir().rename(step, target)) : QDir().rename(dir, target);
+            if (ok)
+                result->dir = target;
+            else
+                notes << QStringLiteral("couldn't rename the folder here");
+        }
+    }
+
+    // The helper's notes: which topics it added, and the menus' list.
+    State state = State::load(statePath());
+    const QString oldKey = oldRepo.toLower();
+    if (state.added.contains(oldKey)) {
+        state.added.insert(newRepo.toLower(), state.added.take(oldKey));
+        state.save(statePath());
+    }
+    QHash<QString, ProjectInfo> cache = loadProjectsCache(projectsCachePath());
+    ProjectInfo info2 = cache.take(dir);
+    info2.repo = newRepo;
+    info2.url = QStringLiteral("https://github.com/") + newRepo;
+    cache.insert(QDir::cleanPath(result->dir), info2);
+    saveProjectsCache(projectsCachePath(), cache);
+
+    result->note = notes.join(QStringLiteral("; "));
+    return true;
+}
+
 } // namespace crow::github

@@ -219,6 +219,18 @@ QHash<QString, ProjectInfo> projectsFrom(const Tree &tree, const Account &accoun
 // project (GitHub keeps those read-only).
 bool setVisibility(const QString &repo, bool makePublic, QString *error);
 
+// Renames a project on GitHub (its address changes; GitHub forwards the old
+// one), then follows here: the stand-in's note or the download's link, the
+// folder's name when it matched the old name, and the helper's notes.
+struct RenameResult
+{
+    QString oldRepo, newRepo;   // "owner/name"
+    QString dir;                // where the folder now is
+    QString note;               // anything the owner should know
+};
+bool isValidProjectName(const QString &name);
+bool renameProject(const QString &dir, const QString &newName, RenameResult *result, QString *error);
+
 // Sets `enabled` in github.toml, changing only that line (or adding it).
 bool setEnabled(const QString &file, bool enabled, QString *error);
 

@@ -24,7 +24,7 @@ case "$4" in
     else
       echo "$IN" | sed -n 's/.*"content":"\([^"]*\)".*/\1/p' > "$D/readme"; echo '{}'
     fi ;;
-  repos/me/broken*) echo "gh: Validation Failed (HTTP 422)" >&2; exit 1 ;;
+  repos/me/broken*) [ "$3" = GET ] && { echo "{}"; exit 0; }; echo "gh: Validation Failed (HTTP 422)" >&2; exit 1 ;;
   repos/me/frozen) echo '{"private":true,"archived":true}' ;;
   repos/me/secret)
     if [ "$3" = GET ]; then echo '{"private":true,"archived":false}'; else echo '{}'; fi ;;
