@@ -9,7 +9,7 @@
 #
 #   install.sh               install or update, asking before each optional part
 #   install.sh --yes         the same, answering yes to everything
-#   install.sh --uninstall   remove it (your settings and Drive folder stay)
+#   install.sh --uninstall   remove it (your settings, Drive folder and ~/GitHub stay)
 #   install.sh --dry-run     show what would be done, change nothing
 #
 # Safe to run again: each part is skipped when it's already done.
@@ -71,8 +71,9 @@ if [ "$MODE" = uninstall ]; then
         run omanta-switch nautilus || true
     fi
     run systemctl --user disable --now crow-thumbd.service 2>/dev/null || true
+    run systemctl --user disable --now crow-github.service 2>/dev/null || true
     if pacman -Q crow-files >/dev/null 2>&1; then run sudo pacman -R --noconfirm crow-files; fi
-    say "Done. Your settings (~/.config/crow-files) and Google Drive folder were left as they were."
+    say "Done. Your settings (~/.config/crow-files), Google Drive folder and ~/GitHub were left as they were."
     exit 0
 fi
 
@@ -122,6 +123,12 @@ run systemctl --user enable crow-thumbd.service
 # version, and "start" leaves a running service as it is.
 run systemctl --user restart crow-thumbd.service
 say "Running. Watched folders can be added in Preferences (Ctrl + ,)."
+# GitHub projects: switched on in Preferences, never here. On an update, a
+# helper that's already on is restarted so it runs the new version.
+if systemctl --user is-enabled --quiet crow-github.service 2>/dev/null; then
+    run systemctl --user restart crow-github.service
+    say "GitHub projects helper restarted on the new version."
+fi
 
 # ---- 3. Google Drive ------------------------------------------------------------------
 

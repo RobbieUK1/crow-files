@@ -244,7 +244,7 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
   - **The index page.** A private project (default `GitHub-Index`, created on first use with the owner's OK) whose README is the whole folder tree, with a link to each project, its description, and private/public/archived marks. Each group heading links to GitHub's list of the owner's projects filtered to its topic. Kept up to date by the helper; nothing else is written to it.
   - **Archived** as above. **Decision — topics in Archived are frozen:** GitHub makes archived projects read-only, so moving one into Archived leaves its topics as they were (they show where it used to live); taking it out un-archives it first, then files it.
 - **Hard rules:**
-  - The helper never deletes, renames or transfers anything on GitHub, and never changes a project's files, history or settings beyond its topics and archived flag (and the index page's README).
+  - The helper never deletes, renames or transfers anything on GitHub, and never changes a project's files, history or settings beyond its topics and archived flag (and the index page's README). *Since 2026-12-06* the owner can rename a project and make it public or private from its right-click menu; each only after a question the owner confirms, never by the background service.
   - Projects owned by someone else (for example a clone of omanta) are left alone and listed as "not yours".
   - Problems change nothing for the project concerned and are listed: the same project in two places, a stand-in inside a project folder, a folder name that gives no topic, more than 20 topics.
   - Anything that writes to GitHub runs only when the owner has switched it on; automated tests use a stand-in `gh` and never reach GitHub.

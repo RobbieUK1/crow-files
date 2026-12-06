@@ -69,13 +69,14 @@ rm -rf "$T/home/.local"
 out=$(installer "$T/no-mounts" "$SRC/install.sh" --uninstall --dry-run)
 check uninstall "$out" "would run: crow-files-bar remove" \
     "would run: systemctl --user disable --now crow-thumbd.service" "would run: sudo pacman -R --noconfirm crow-files" \
-    "settings (~/.config/crow-files) and Google Drive folder were left"
+    "would run: systemctl --user disable --now crow-github.service" \
+    "settings (~/.config/crow-files), Google Drive folder and ~/GitHub were left"
 
 # 5. A dry run changes nothing and runs nothing but queries.
 if [ -n "$(find "$T/home" -mindepth 1 -print -quit)" ]; then
     echo "FAIL: the dry run wrote to HOME:"; find "$T/home"; fails=$((fails + 1))
 fi
-if grep -v -E '^STUB (pacman -Q|rclone listremotes)' "$T/calls" 2>/dev/null | grep -q .; then
+if grep -v -E '^STUB (pacman -Q|rclone listremotes|systemctl --user is-enabled)' "$T/calls" 2>/dev/null | grep -q .; then
     echo "FAIL: the dry run ran:"; cat "$T/calls"; fails=$((fails + 1))
 fi
 

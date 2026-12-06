@@ -39,7 +39,7 @@ void usage(QTextStream &s)
          "Keeps your GitHub projects in folders under ~/GitHub.\n\n"
          "  status   what's in the folder, and what's missing from it\n"
          "  fill     make a stand-in folder for each project not there yet\n"
-         "           (in Unsorted, or Archive for archived projects)\n"
+         "           (in Unsorted, or Archived for archived projects)\n"
          "  plan     what would change on GitHub (nothing is changed)\n"
          "  index    the index page's text\n"
          "  apply [PROJECT]\n"

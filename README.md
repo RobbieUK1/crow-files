@@ -9,42 +9,235 @@ bash <(curl -fsSL https://raw.githubusercontent.com/RobbieUK1/crow-files/main/in
 That's all. It builds and installs Crow Files, starts background thumbnails,
 finds your Google Drive folder (or offers to connect one), and asks whether
 to make Crow Files your file manager and put its widget on the Omarchy bar.
-It takes a few minutes, and it's safe to run again to update.
-
-> Until this repository is public, run the same installer from a copy you
-> already have: `~/Work/crow-files/install.sh`.
+It takes a few minutes, and running it again updates Crow Files.
 
 ---
 
 A file manager for [Omarchy](https://omarchy.org), built on
 **[omanta](https://github.com/28allday/omanta)** by
-**[28allday](https://github.com/28allday)**. All of omanta's work and credit
-belongs to its author; Crow Files adds:
+**[28allday](https://github.com/28allday)**. Everything omanta does still
+works the same way (see omanta's own README at the end of this page), and all
+credit for it belongs to its author. Crow Files adds the features below.
 
-- **Thumbnails on Google Drive and NAS folders**, made in the background and
-  kept ready, so pictures appear without the window ever waiting on the
-  network. Drive thumbnails come straight from Google: no downloading.
-- **Status in the sidebar** for Drive and NAS: connected, offline, or busy.
-- **One zoom** for everything (Ctrl + / Ctrl − / Ctrl 0), and an OLED black mode.
-- **Right-click menus you can rearrange**, with your own commands.
-- **A sidebar you can rearrange**: sections, renaming, hiding, your own
-  folders, and saved searches (like "pictures changed this week").
-- **Preferences for all of it** (Ctrl + ,), including watched folders, and
-  **export/import** of every setting as one file.
+**Contents:** [What Crow Files adds](#what-crow-files-adds) ·
+[GitHub projects in folders](#github-projects-in-folders) ·
+[Good to know](#good-to-know) · [omanta's README](#omanta)
 
-### Good to know
+## What Crow Files adds
 
-- **Settings** live in `~/.config/crow-files/`. Every file can be edited by
-  hand; a mistake never breaks anything — Crow Files keeps the last good
-  settings and tells you the line.
+### Thumbnails on Google Drive and NAS folders
+
+- **Made in the background** by a small service (`crow-thumbd`), so pictures
+  appear without the window ever waiting on the network.
+- **Google Drive thumbnails come straight from Google**: nothing is
+  downloaded to make them.
+- **Cheapest source first:** an existing thumbnail, then Google's, then a
+  preview already embedded in the file (photos, RAW files, album art), and
+  only then the whole file.
+- **Visible files first**, then the rest of the open folder, then
+  **watched folders** crawled in the background, so they're ready before you
+  open them.
+- **Shared thumbnail cache:** the standard one, so other apps reuse them.
+- **Status on the Omarchy bar** (optional widget): busy, paused or offline.
+  Click it to pause or resume.
+
+### Browsing slow and offline storage
+
+- **The window never freezes** on a slow or stuck Drive or NAS. Every check
+  of a network folder has a time limit.
+- **Folders you've visited are remembered** (names, sizes, dates, never the
+  contents). An offline folder still shows what was there, with its
+  thumbnails, and says when it was last seen. It reloads by itself once the
+  location answers again.
+- **Status in the sidebar** for Drive and NAS entries: a faint **•** when
+  connected, **offline** when not, and progress (**42%**) while a watched
+  folder's thumbnails are made. Hover over the entry for details.
+- **Safer copies over the network:** a copy that drops out is retried after
+  2, 5, 15 and 30 seconds, and a very slow transfer says so.
+- **Fast moves on a NAS:** a move within a share is one quick rename on the
+  NAS, and the result shows at once.
+
+### Size and look
+
+- **One zoom for everything** (Ctrl + / Ctrl − / Ctrl 0, or Ctrl + scroll):
+  text and icons together, in every window and dialog, 50% to 300%.
+- **Resizable sidebar:** drag its edge; double-click it for the usual width.
+- **OLED black mode:** true-black backgrounds that keep your Omarchy theme's
+  colours (Preferences → Appearance).
+
+### Right-click menus you can rearrange
+
+- **Every item can be changed**, built-in ones included: show or hide,
+  reorder, rename, change its icon, or move it into a submenu.
+- **Your own commands**, with `%f` (the files), `%d` (the folder) and `%n`
+  (the names). Each command can run in a terminal, ask first, or refresh the
+  folder afterwards.
+- **Conditions:** file type, extension, path, location (local, NAS, Drive),
+  how many items are selected, file or folder.
+- **Separate menus** for files, folders, empty space, sidebar entries, and
+  tabs (Crow Files adds a tab menu: New Tab, Reload, Copy Location, Close
+  Other Tabs, Close Tabs to the Right).
+- **A built-in editor:** main menu → **Edit Menus…**, with drag to reorder
+  and reset per item. Or edit `menus.toml` by hand.
+- **Menus fit their longest item**, so labels are never cut short.
+
+### A sidebar you can rearrange
+
+- **Sections** can be renamed, reordered, folded, hidden or added.
+- **Entries** can be renamed, given another icon, moved between sections,
+  pinned or hidden, including automatic ones such as drives.
+- **Your own folders and saved searches**, for example "pictures changed
+  this week".
+- **A built-in editor:** main menu → **Edit Sidebar…**, or edit
+  `sidebar.toml` by hand.
+- **Hover over any entry with a status mark** to read its details.
+
+### Preferences, settings and version
+
+- **Preferences → Crow Files** (Ctrl + ,): zoom, sidebar width, the menu and
+  sidebar editors, background thumbnails (status, pause, watched folders),
+  the bar widget, and GitHub projects.
+- **Export / Import** of every setting as one readable file (Preferences →
+  Crow Files → All Settings).
+- **Hand-editable settings** in `~/.config/crow-files/`. A mistake never
+  breaks anything: Crow Files keeps the last good settings and tells you the
+  line.
+- **Its own version number** in About (for example "Version 0.7,
+  build 96"), alongside the omanta version it's based on.
+
+## GitHub projects in folders
+
+GitHub keeps all your projects in one long flat list, with no folders. Crow
+Files lets you **file them in ordinary folders on your computer**, and
+**GitHub follows the structure you make**. It's an organiser, not a drive:
+nothing downloads by itself, and nothing you save is uploaded behind your
+back.
+
+### Setting it up
+
+1. Install the GitHub command-line tool and sign in once:
+   `sudo pacman -S github-cli && gh auth login`
+2. In Crow Files, open **Preferences → GitHub Projects** and switch on
+   **Keep GitHub Projects in Folders**.
+
+When you switch it on, Crow Files:
+- makes `~/GitHub` (if it doesn't exist);
+- adds a **GitHub** entry to the sidebar (unless you already have one);
+- starts a background helper (`crow-github`, a user service);
+- puts a **cloud folder** in `~/GitHub/Unsorted` for each of your projects.
+
+Switching it off stops the helper and leaves your folders exactly as they
+are. It only removes the sidebar entry if Crow Files added it.
+
+### The three kinds of folder
+
+| In `~/GitHub` | What it is | Looks like |
+| --- | --- | --- |
+| **Cloud folder** | A project that isn't downloaded. It holds only a small hidden note (`.crow-github`) naming the project. | Folder with a cloud |
+| **Downloaded project** | A real copy of the project's code, with its history. | Plain folder |
+| **Group** | Any other folder, such as `Android`, `Linux/Active` or `Omarchy/Themes`. Groups can be nested. | Plain folder |
+
+Cloud folders and downloaded projects are recognised by their note or their
+link to GitHub, not by their folder name, so you can file them anywhere and
+name the folder as you like.
+
+### Filing projects
+
+- **Drag a project into a group** and GitHub gives it a **topic** for each
+  group it's in. For example, `Linux/Active/my-tool` gets the topics `linux`
+  and `active`. Move it, and the topics follow.
+- **Rename a group**, and every project inside gets the new topic instead.
+- **Archived folders:** any folder called **Archived**, at any level (for
+  example `Linux/Archived`), archives its projects on GitHub (read-only).
+  Moving a project out un-archives it.
+- **Unsorted:** new projects arrive here. It gives no topic.
+- **Your own topics are never touched.** The helper remembers which topics
+  it added, and only ever removes those.
+- **The index page:** a private project called `GitHub-Index`, made for
+  you, whose front page shows your whole folder tree. Each project is
+  linked, with its description and private, public or archived marks. Each
+  group heading links to GitHub's list of the projects with that topic.
+
+### Right-click menu (inside `~/GitHub`)
+
+| Item | What it does |
+| --- | --- |
+| **Download from GitHub** | Turns a cloud folder into a downloaded copy, in the same place. On a group: **Download from GitHub (Everything Inside)**. |
+| **Remove Download (Keep on GitHub)** | Turns a downloaded copy back into a cloud folder. The copy goes to the Trash. **Refused** if anything in it isn't on GitHub yet: unsaved changes, saved changes not uploaded, or work set aside. |
+| **Open on GitHub** | Opens the project's page in your browser. |
+| **Rename on GitHub…** | Asks for the new name, then shows the new address and asks you to confirm. Renames the project on GitHub (GitHub forwards the old address), and the folder follows. |
+| **Make Public on GitHub…** / **Make Private on GitHub…** | Always asks first, and names the project and its link. Making a project public shows all its code and history to everyone, including any passwords ever saved in it. Making one private removes its stars and watchers. |
+
+Progress and results show in the status bar at the bottom of the window.
+Archived projects can't be renamed or made public or private (GitHub keeps
+them as they are), so move them out of Archived first.
+
+### The sidebar entry
+
+The **GitHub** entry shows how the helper is doing. Hover over it for
+details:
+
+- **•** in step with GitHub (and when it last checked);
+- **offline**: GitHub couldn't be reached, or you need to sign in again
+  (the reason is given);
+- **not running**: the helper hasn't checked in for 25 minutes.
+
+### How it keeps in step
+
+- The helper watches `~/GitHub`. After you stop moving things it waits 15
+  seconds, then updates GitHub: topics, archiving and the index page.
+- Every 10 minutes it also looks for new projects on GitHub and adds a
+  cloud folder for each one in `Unsorted`.
+- **What it changes on GitHub is only** topics, the archived setting, and
+  the index page. It never deletes or moves projects, and never changes
+  their code or history. Renaming and making a project public or private
+  only happen when you choose them from the menu and confirm.
+- **Projects owned by someone else** (for example a copy of another
+  person's project) are left alone.
+- **Problems are reported, not guessed at**: for example the same project
+  in two places, or a cloud folder dropped inside a project. They show in
+  the sidebar tooltip and in `crow-github status`.
+- Signing in is handled by the GitHub tool (`gh`) and your system keyring.
+  Crow Files never stores a GitHub token.
+
+### From a terminal
+
+Everything the menus do is also a command:
+
+```bash
+crow-github status        # what's in ~/GitHub, and what needs a look
+crow-github plan          # what would change on GitHub (changes nothing)
+crow-github download FOLDER…          # download cloud folders
+crow-github remove-download FOLDER…   # back to cloud folders (refused if work isn't on GitHub)
+crow-github move-in FOLDER…           # bring a copy made elsewhere into ~/GitHub, in place of its cloud folder
+crow-github rename FOLDER NEW-NAME
+crow-github visibility FOLDER public|private
+crow-github open FOLDER
+```
+
+**Already have projects downloaded somewhere else?** `crow-github move-in`
+moves each copy into the place of its cloud folder. It's a rename on the
+same disk: nothing is copied, uploaded or overwritten, and unsaved work
+moves with it. It refuses if the project already has a downloaded copy in
+`~/GitHub`.
+
+**Files:** settings in `~/.config/crow-files/github.toml` (the folder, the
+`Unsorted` and `Archived` names, and the index project's name); the
+helper's notes in `~/.local/share/crow-files/`. The service is
+`crow-github.service`, and `journalctl --user -u crow-github` shows what it
+did.
+
+## Good to know
+
 - **Google Drive** is reached through an [rclone](https://rclone.org) mount.
   For the fastest Drive thumbnails, give rclone its own Google client ID
-  ([rclone's guide](https://rclone.org/drive/#making-your-own-client-id));
-  without one, thumbnails still appear, but some are made by reading the
+  ([rclone's guide](https://rclone.org/drive/#making-your-own-client-id)).
+  Without one, thumbnails still appear, but some are made by reading the
   picture instead of asking Google.
 - **Thumbnail service:** `crow-thumbd --status` shows what it's doing.
+- **To update:** run the install line again.
 - **To remove it:** `~/.local/src/crow-files/install.sh --uninstall` (or the
-  `install.sh` in your copy). Your settings and Drive folder stay.
+  `install.sh` in your copy). Your settings, Drive folder and `~/GitHub` stay.
 
 See [docs/SPEC.md](docs/SPEC.md) for the design and [FORK.md](FORK.md) for
 every change made to omanta. Licensed under MIT, keeping omanta's original
