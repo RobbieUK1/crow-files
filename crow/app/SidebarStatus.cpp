@@ -3,6 +3,9 @@
 #include "CrowPaths.h"
 #include "LocationHealth.h"
 #include "AppHealth.h"
+#include "GithubFeature.h"
+
+#include <QDir>
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -52,6 +55,10 @@ SidebarStatus::SidebarStatus()
     m_checkTimer.setInterval(kCheckEveryMs);
     connect(&m_checkTimer, &QTimer::timeout, this, &SidebarStatus::checkLocations);
     m_checkTimer.start();
+
+    // Phase 7: the GitHub folder's entry shows how the service's last look at GitHub went.
+    connect(&GithubFeature::instance(), &GithubFeature::statusChanged, this, poke);
+    connect(&GithubFeature::instance(), &GithubFeature::changed, this, poke);
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.connect(QString::fromLatin1(kThumbdService), QString::fromLatin1(kThumbdPath),
@@ -131,6 +138,9 @@ QVariantMap SidebarStatus::info(const QString &location)
     QVariantMap out;
     if (!location.startsWith(QLatin1Char('/')))
         return out;
+    const GithubFeature &github = GithubFeature::instance();
+    if (github.enabled() && QDir::cleanPath(location) == github.root())
+        return github.statusInfo();
 
     LocationKind kind = LocationKind::Local;
     const QString root = LocationHealth::rootOf(detector(), location, &kind);

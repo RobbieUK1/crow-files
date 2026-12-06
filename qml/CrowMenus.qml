@@ -238,7 +238,28 @@ QtObject {
 
         menu.crowLabels = labels;
         menu.crowState = st;
+        // 7. Wide enough for every label (Qt's menus are a fixed width and cut
+        // longer text off with "…"). Again once the labels have settled.
+        fitWidth(menu);
+        Qt.callLater(fitWidth, menu);
         return entries;
+    }
+
+    function fitWidth(menu) {
+        if (!menu)
+            return;
+        let widest = 0;
+        for (let i = 0; i < menu.count; ++i) {
+            const item = menu.itemAt(i);
+            if (!item)
+                continue;
+            if (item.subMenu)
+                fitWidth(item.subMenu);
+            if (shows(item))
+                widest = Math.max(widest, item.implicitWidth);
+        }
+        const least = menu.implicitBackgroundWidth + menu.leftInset + menu.rightInset;
+        menu.width = Math.ceil(Math.max(least, widest + menu.leftPadding + menu.rightPadding));
     }
 
     function shows(item) {

@@ -9,6 +9,9 @@
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QProcess>
+#include <QTimer>
+
+#include "GithubProjects.h"
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -59,6 +62,12 @@ public:
     // name → icon name) if the model still shows `dir`.
     void markFolders(QObject *model, const QString &dir, const QStringList &folderNames) const;
 
+    // The sidebar's mark for the GitHub folder (as SidebarStatus::info):
+    // { level ("ok" / "offline" / "busy"), badge, tooltip }; empty when off.
+    QVariantMap statusInfo() const;
+    // For tests: take a status as if just read.
+    void setSyncStatus(const github::SyncStatus &status);
+
 Q_SIGNALS:
     void changed();
     void busyChanged();
@@ -66,6 +75,8 @@ Q_SIGNALS:
     void message(const QString &text);
     // A job ended; the folder it was started in.
     void jobFinished(const QString &folder);
+    // The service's last look at GitHub changed (or grew older).
+    void statusChanged();
 
 private:
     void load();
@@ -80,6 +91,10 @@ private:
     QString m_problem;
     QProcess *m_job = nullptr;
     QString m_lastLine;
+    void readStatus();
+    QTimer m_statusTimer;
+    github::SyncStatus m_status;
+    bool m_statusRead = false;
 };
 
 } // namespace crow

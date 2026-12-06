@@ -85,6 +85,8 @@ private Q_SLOTS:
         QVERIFY(m_tmp.isValid());
         m_root = m_tmp.filePath(QStringLiteral("GitHub"));
         m_config = m_tmp.filePath(QStringLiteral("github.toml"));
+        qputenv("CROW_GITHUB_STATE", m_tmp.filePath(QStringLiteral("data/github-state.json")).toUtf8());
+        qputenv("XDG_DATA_HOME", m_tmp.filePath(QStringLiteral("data")).toUtf8());
         qputenv("OMANTA_BOOKMARKS_FILE", m_tmp.filePath(QStringLiteral("config/gtk-3.0/bookmarks")).toUtf8());
         writeFile(m_config, QStringLiteral("root = \"%1\"\n").arg(m_root).toUtf8());
     }
@@ -125,6 +127,13 @@ private Q_SLOTS:
         QVERIFY(!feature.enabled());
         QCOMPARE(readFile(bookmarks), QByteArray("file:///elsewhere Mine\n"));
         QTRY_VERIFY(readFile(log).endsWith("--user disable --now crow-github.service\n"));
+
+        // A bookmark the owner made themselves is never taken away.
+        writeFile(bookmarks, (QUrl::fromLocalFile(m_root).toString() + QStringLiteral("\n")).toUtf8());
+        feature.setEnabled(true);
+        QCOMPARE(readFile(bookmarks).count('\n'), 1);   // no second one either
+        feature.setEnabled(false);
+        QCOMPARE(readFile(bookmarks), (QUrl::fromLocalFile(m_root).toString() + QStringLiteral("\n")).toUtf8());
 
         feature.setEnabled(true);   // on for the tests below
         qunsetenv("CROW_SYSTEMCTL");
@@ -219,6 +228,51 @@ private Q_SLOTS:
         elsewhere.path = m_root + QStringLiteral("/Other");
         QTest::qWait(200);
         QVERIFY(elsewhere.hints.isEmpty());
+    }
+
+    void sidebarStatus()
+    {
+        GithubFeature feature(m_config);
+        QVERIFY(feature.enabled());
+        github::SyncStatus status;
+
+        feature.setSyncStatus(status);   // never checked in
+        QCOMPARE(feature.statusInfo().value(QStringLiteral("badge")).toString(), QStringLiteral("not running"));
+
+        status.when = QDateTime::currentDateTime().addSecs(-120);
+        status.reached = true;
+        feature.setSyncStatus(status);
+        QVariantMap info = feature.statusInfo();
+        QCOMPARE(info.value(QStringLiteral("level")).toString(), QStringLiteral("ok"));
+        QCOMPARE(info.value(QStringLiteral("badge")).toString(), QStringLiteral("•"));
+        QVERIFY(info.value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("2 minutes ago")));
+
+        status.problem = QStringLiteral("broken: couldn't change topics");
+        status.needsLook = 2;
+        feature.setSyncStatus(status);
+        const QString tip = feature.statusInfo().value(QStringLiteral("tooltip")).toString();
+        QVERIFY(tip.contains(QStringLiteral("Last problem: broken")));
+        QVERIFY(tip.contains(QStringLiteral("2 folders need a look")));
+
+        status.reached = false;
+        status.problem = QStringLiteral("not signed in to GitHub (run: gh auth login)");
+        feature.setSyncStatus(status);
+        info = feature.statusInfo();
+        QCOMPARE(info.value(QStringLiteral("level")).toString(), QStringLiteral("offline"));
+        QCOMPARE(info.value(QStringLiteral("badge")).toString(), QStringLiteral("offline"));
+        QVERIFY(info.value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("gh auth login")));
+
+        // Nothing for an hour: the service has stopped.
+        status.when = QDateTime::currentDateTime().addSecs(-3600);
+        status.reached = true;
+        feature.setSyncStatus(status);
+        QCOMPARE(feature.statusInfo().value(QStringLiteral("badge")).toString(), QStringLiteral("not running"));
+
+        // Read from the service's file.
+        status.when = QDateTime::currentDateTime();
+        QVERIFY(status.save(github::SyncStatus::path()));
+        GithubFeature fresh(m_config);
+        QTRY_COMPARE(fresh.statusInfo().value(QStringLiteral("badge")).toString(), QStringLiteral("•"));
     }
 };
 

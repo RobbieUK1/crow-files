@@ -1752,6 +1752,9 @@ void TestQmlViews::crowGithubDownloadFromTheMenu()
     QVERIFY2(!texts.contains(QStringLiteral("Remove Download (Keep on GitHub)")), qPrintable(all));
     const qsizetype at = texts.indexOf(QStringLiteral("Download from GitHub"));
     QVERIFY2(at >= 0, qPrintable(all));
+    // Every label shows in full: the menu is as wide as its widest item.
+    for (QQuickItem *item : items)
+        QTRY_VERIFY2(item->width() >= item->implicitWidth(), qPrintable(item->property("text").toString()));
     QVERIFY(QMetaObject::invokeMethod(items.at(at), "click"));
 
     // Downloaded in place; the status line says so; the cloud goes.

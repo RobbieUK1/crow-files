@@ -9,6 +9,7 @@
 // folder, and an index page. Step 1 only reads and plans; nothing here
 // writes to GitHub.
 
+#include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QString>
@@ -178,6 +179,20 @@ bool removeDownload(const QString &clone, QString *error);
 
 // "https://github.com/owner/name" for a stand-in or a downloaded project.
 QString projectUrl(const QString &dir);
+
+// How the service's last look at GitHub went (github-status.json, beside
+// the state file), for the sidebar's mark on the GitHub folder.
+struct SyncStatus
+{
+    QDateTime when;          // invalid: never ran
+    bool reached = false;    // GitHub answered
+    QString problem;         // why not, or the first thing that failed
+    int needsLook = 0;       // folders with a problem (see `plan`)
+
+    static QString path();
+    static SyncStatus load(const QString &file);
+    bool save(const QString &file) const;
+};
 
 // Sets `enabled` in github.toml, changing only that line (or adding it).
 bool setEnabled(const QString &file, bool enabled, QString *error);

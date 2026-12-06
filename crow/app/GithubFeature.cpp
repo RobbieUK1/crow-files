@@ -1,5 +1,6 @@
 #include "GithubFeature.h"
 
+#include "CrowPaths.h"
 #include "GithubProjects.h"
 #include "MenuLayout.h"
 
@@ -7,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QSaveFile>
@@ -58,6 +60,76 @@ GithubFeature::GithubFeature(const QString &configFile, QObject *parent)
     m_watcher.addPath(QFileInfo(m_configFile).absolutePath());
     if (QFileInfo::exists(m_configFile))
         m_watcher.addPath(m_configFile);
+
+    // The service's note on its last look at GitHub: read off the UI thread
+    // every 30 s (and at once), which also ages "checked 2 minutes ago".
+    m_statusTimer.setInterval(30000);
+    connect(&m_statusTimer, &QTimer::timeout, this, &GithubFeature::readStatus);
+    m_statusTimer.start();
+    readStatus();
+}
+
+void GithubFeature::readStatus()
+{
+    if (!m_enabled)
+        return;
+    QPointer<GithubFeature> self(this);
+    const QString file = github::SyncStatus::path();
+    QThreadPool::globalInstance()->start([self, file] {
+        const github::SyncStatus status = github::SyncStatus::load(file);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, status] {
+            if (self)
+                self->setSyncStatus(status);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void GithubFeature::setSyncStatus(const github::SyncStatus &status)
+{
+    m_status = status;
+    m_statusRead = true;
+    Q_EMIT statusChanged();   // always: the age in the tooltip moves on
+}
+
+QVariantMap GithubFeature::statusInfo() const
+{
+    if (!m_enabled || !m_statusRead)
+        return {};
+    const QDateTime now = QDateTime::currentDateTime();
+    const auto ago = [&](const QDateTime &t) {
+        const qint64 minutes = t.secsTo(now) / 60;
+        if (minutes < 1)
+            return tr("just now");
+        if (minutes < 60)
+            return minutes == 1 ? tr("a minute ago") : tr("%1 minutes ago").arg(minutes);
+        return QLocale().toString(t, QLocale::ShortFormat);
+    };
+    QVariantMap out;
+    const auto set = [&](const QString &level, const QString &badge, const QString &tip) {
+        out.insert(QStringLiteral("level"), level);
+        out.insert(QStringLiteral("badge"), badge);
+        out.insert(QStringLiteral("tooltip"), tip);
+    };
+    // The service looks every 10 minutes: much longer means it isn't running.
+    const bool stale = m_status.when.isValid() && m_status.when.secsTo(now) > 25 * 60;
+    if (!m_status.when.isValid() || stale) {
+        set(QStringLiteral("offline"), tr("not running"),
+            m_status.when.isValid()
+                ? tr("The GitHub helper last checked in %1, so it may have stopped. Switching GitHub Projects off and on in Preferences restarts it.").arg(ago(m_status.when))
+                : tr("The GitHub helper hasn't checked in yet. If this lasts more than a minute, switch GitHub Projects off and on in Preferences."));
+    } else if (!m_status.reached) {
+        set(QStringLiteral("offline"), tr("offline"),
+            tr("Can't reach GitHub (%1). Tried %2; moves are sent once it answers.").arg(m_status.problem, ago(m_status.when)));
+    } else {
+        QStringList tips { tr("In step with GitHub, checked %1.").arg(ago(m_status.when)) };
+        if (!m_status.problem.isEmpty())
+            tips << tr("Last problem: %1").arg(m_status.problem);
+        if (m_status.needsLook > 0)
+            tips << (m_status.needsLook == 1 ? tr("1 folder needs a look (run: crow-github status).")
+                                             : tr("%1 folders need a look (run: crow-github status).").arg(m_status.needsLook));
+        set(QStringLiteral("ok"), QStringLiteral("•"), tips.join(QLatin1Char('\n')));
+    }
+    return out;
 }
 
 void GithubFeature::load()
@@ -118,8 +190,10 @@ void GithubFeature::setEnabled(bool on)
         return;
     }
     load();
-    if (on)
+    if (on) {
         QDir().mkpath(m_root);   // the service fills it with stand-ins
+        readStatus();
+    }
     updateBookmark(on);
 
     // The service follows the switch (it also checks `enabled` itself).
@@ -148,12 +222,26 @@ void GithubFeature::updateBookmark(bool on)
     const QString line = url + QLatin1Char(' ') + QFileInfo(m_root).fileName();
     const auto isOurs = [&](const QString &l) { return l == url || l.startsWith(url + QLatin1Char(' ')); };
     const bool present = std::any_of(lines.cbegin(), lines.cend(), isOurs);
-    if (on == present)
-        return;
-    if (on)
+    // Only a bookmark this switch added is ever taken away again: one the
+    // owner made themselves stays, on or off.
+    const QString marker = dataDir() + QStringLiteral("/github-bookmark-added");
+    if (on) {
+        if (present)
+            return;
         lines << line;
-    else
+        QDir().mkpath(dataDir());
+        QFile mark(marker);
+        if (mark.open(QIODevice::WriteOnly))
+            mark.write(url.toUtf8() + '\n');
+    } else {
+        QFile mark(marker);
+        const bool added = mark.open(QIODevice::ReadOnly) && QString::fromUtf8(mark.readAll()).trimmed() == url;
+        mark.close();
+        QFile::remove(marker);
+        if (!added || !present)
+            return;
         lines.removeIf(isOurs);
+    }
     QDir().mkpath(QFileInfo(file).absolutePath());
     QSaveFile out(file);
     if (!out.open(QIODevice::WriteOnly))

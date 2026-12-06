@@ -1026,4 +1026,40 @@ bool setEnabled(const QString &file, bool enabled, QString *error)
     return true;
 }
 
+// --- Status for the sidebar -------------------------------------------------
+
+QString SyncStatus::path()
+{
+    return QFileInfo(statePath()).absolutePath() + QStringLiteral("/github-status.json");
+}
+
+SyncStatus SyncStatus::load(const QString &file)
+{
+    SyncStatus status;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return status;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    status.when = QDateTime::fromString(o.value(QLatin1String("when")).toString(), Qt::ISODate);
+    status.reached = o.value(QLatin1String("reached")).toBool();
+    status.problem = o.value(QLatin1String("problem")).toString();
+    status.needsLook = o.value(QLatin1String("needsLook")).toInt();
+    return status;
+}
+
+bool SyncStatus::save(const QString &file) const
+{
+    QDir().mkpath(QFileInfo(file).absolutePath());
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.write(QJsonDocument(QJsonObject {
+        { QStringLiteral("when"), when.toString(Qt::ISODate) },
+        { QStringLiteral("reached"), reached },
+        { QStringLiteral("problem"), problem },
+        { QStringLiteral("needsLook"), needsLook },
+    }).toJson());
+    return f.commit();
+}
+
 } // namespace crow::github

@@ -88,11 +88,16 @@ bool syncOnce(bool quietWhenNothing, bool needsSwitch = false)
         out() << now() << " GitHub Projects is switched off in Preferences: nothing done\n";
         return true;
     }
+    SyncStatus status;
+    status.when = QDateTime::currentDateTime();
     const Account account = fetchAccount();
     if (!account.error.isEmpty()) {
         err() << "crow-github: " << account.error << "\n";
+        status.problem = account.error;
+        status.save(SyncStatus::path());
         return false;
     }
+    status.reached = true;
     State state = State::load(statePath());
     Tree tree = scan(config);
     Plan plan = makePlan(config, tree, account, state);
@@ -107,6 +112,8 @@ bool syncOnce(bool quietWhenNothing, bool needsSwitch = false)
     }
     if (!tree.rootExists) {
         err() << now() << " " << config.root << " doesn't exist: nothing to do\n";
+        status.problem = config.root + QStringLiteral(" doesn't exist");
+        status.save(SyncStatus::path());
         return true;
     }
     const ApplyResult applied = apply(plan, state, statePath());
@@ -130,6 +137,12 @@ bool syncOnce(bool quietWhenNothing, bool needsSwitch = false)
         err() << now() << " index page: " << error << "\n";
         break;
     }
+    if (!applied.failed.isEmpty())
+        status.problem = applied.failed.first();
+    else if (!error.isEmpty())
+        status.problem = QStringLiteral("index page: ") + error;
+    status.needsLook = int(plan.problems.size());
+    status.save(SyncStatus::path());
     if (applied.done.isEmpty() && applied.failed.isEmpty() && !quietWhenNothing)
         out() << now() << " nothing to change on GitHub\n";
     return true;
