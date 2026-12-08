@@ -228,7 +228,38 @@ private Q_SLOTS:
         const auto d = LocationDetector::fromText(QByteArray(), QByteArray());
         QCOMPARE(int(d.classify(QStringLiteral("/anything")).kind), int(LocationKind::Local));
     }
+
+    // crow-files: fstab automounts (x-systemd.automount): an autofs entry,
+    // with the real share on top once opened. The real one counts; before
+    // it's opened, fstab says what it will be.
+    void automountsCountAsTheirShare()
+    {
+        const QByteArray mountInfo =
+            "22 1 0:30 / / rw - btrfs /dev/nvme0n1p2 rw\n"
+            "40 22 0:60 / /mnt/nas/plex rw - autofs systemd-1 rw\n"
+            "41 40 0:61 / /mnt/nas/plex rw - cifs //nas.local/plex rw\n"
+            "42 22 0:62 / /mnt/network/time\\040machine rw - autofs systemd-1 rw\n"
+            "43 22 0:63 / /mnt/local-auto rw - autofs systemd-1 rw\n";
+        const QByteArray fstab =
+            "UUID=1 / btrfs rw 0 0\n"
+            "//nas.local/plex /mnt/nas/plex cifs _netdev,x-systemd.automount 0 0\n"
+            "//nas.local/Time\\040Machine  /mnt/network/time\\040machine  cifs  x-systemd.automount  0  0\n"
+            "/dev/sdb1 /mnt/local-auto ext4 x-systemd.automount 0 0\n";
+        const crow::LocationDetector d = crow::LocationDetector::fromText(mountInfo, {}, fstab);
+        crow::LocationInfo plex = d.classify(QStringLiteral("/mnt/nas/plex/film.mkv"));
+        QCOMPARE(int(plex.kind), int(LocationKind::Nas));
+        QCOMPARE(plex.remote, QStringLiteral("nas.local"));
+        crow::LocationInfo tm = d.classify(QStringLiteral("/mnt/network/time machine"));
+        QCOMPARE(int(tm.kind), int(LocationKind::Nas));
+        QCOMPARE(tm.remote, QStringLiteral("nas.local"));
+        QCOMPARE(int(d.classify(QStringLiteral("/mnt/local-auto/x")).kind), int(LocationKind::Local));
+        // Without fstab, a not-yet-opened automount is just a folder.
+        const crow::LocationDetector bare = crow::LocationDetector::fromText(mountInfo, {});
+        QCOMPARE(int(bare.classify(QStringLiteral("/mnt/nas/plex/a")).kind), int(LocationKind::Nas));
+        QCOMPARE(int(bare.classify(QStringLiteral("/mnt/network/time machine")).kind), int(LocationKind::Local));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLocationDetector)
 #include "tst_locationdetector.moc"
+

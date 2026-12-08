@@ -1,5 +1,7 @@
 #include "LocationDetector.h"
 
+#include <QSet>
+#include <QHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -156,10 +158,40 @@ QHash<QString, QString> LocationDetector::parseRcloneSection(const QByteArray &t
     return values;
 }
 
-LocationDetector LocationDetector::fromText(const QByteArray &mountInfo, const QByteArray &rcloneConf)
+LocationDetector LocationDetector::fromText(const QByteArray &mountInfo, const QByteArray &rcloneConf,
+                                            const QByteArray &fstab)
 {
     LocationDetector detector;
-    detector.m_mounts = parseMountInfo(mountInfo);
+    const QList<MountEntry> parsed = parseMountInfo(mountInfo);
+    // An automount (x-systemd.automount in fstab) shows as an autofs entry,
+    // with the real mount on top of it once opened: the real one counts.
+    // Not opened yet, fstab says what it will be.
+    QHash<QString, MountEntry> planned;
+    for (const QByteArray &raw : fstab.split('\n')) {
+        const QByteArray line = raw.trimmed();
+        if (line.isEmpty() || line.startsWith('#'))
+            continue;
+        const QList<QByteArray> fields = line.simplified().split(' ');
+        if (fields.size() < 3)
+            continue;
+        MountEntry entry;
+        entry.source = unescapeMountField(fields.at(0));
+        entry.mountPoint = QDir::cleanPath(unescapeMountField(fields.at(1)));
+        entry.fsType = QString::fromUtf8(fields.at(2));
+        planned.insert(entry.mountPoint, entry);
+    }
+    QSet<QString> mountedOver;
+    for (const MountEntry &m : parsed)
+        if (m.fsType != QLatin1String("autofs"))
+            mountedOver.insert(m.mountPoint);
+    for (const MountEntry &m : parsed) {
+        if (m.fsType != QLatin1String("autofs")) {
+            detector.m_mounts << m;
+        } else if (!mountedOver.contains(m.mountPoint)) {
+            const auto it = planned.constFind(m.mountPoint);
+            detector.m_mounts << (it != planned.constEnd() && it->fsType != QLatin1String("autofs") ? *it : m);
+        }
+    }
     // Longest mount point first, so the innermost mount wins.
     std::stable_sort(detector.m_mounts.begin(), detector.m_mounts.end(),
                      [](const MountEntry &a, const MountEntry &b) {
@@ -189,7 +221,13 @@ LocationDetector LocationDetector::fromSystem()
         if (file.open(QIODevice::ReadOnly))
             rcloneConf = file.readAll();
     }
-    LocationDetector detector = fromText(mountInfo, rcloneConf);
+    QByteArray fstab;
+    {
+        QFile file(QStringLiteral("/etc/fstab"));
+        if (file.open(QIODevice::ReadOnly))
+            fstab = file.readAll();
+    }
+    LocationDetector detector = fromText(mountInfo, rcloneConf, fstab);
     detector.setFollowLinks(true);
     return detector;
 }

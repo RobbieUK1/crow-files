@@ -11,7 +11,7 @@
 # runtime claims the name only when free, so both coexist until cutover.
 
 pkgname=crow-files
-pkgver=0.7.r96.c0e3652
+pkgver=0.7.r101.f7dc1c7
 pkgrel=1
 pkgdesc="Crow Files: personal fork of the omanta file manager for Omarchy"
 arch=('x86_64' 'aarch64')

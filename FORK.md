@@ -68,7 +68,7 @@ separately and never conflict with upstream merges.
 | `CLAUDE.md` | Rules for AI agents working in this repo |
 | `docs/SPEC.md` | The Crow Files spec (v2) |
 | `crow/CMakeLists.txt` | Builds everything below; tests are registered here too |
-| `crow/common/LocationDetector.*` | Local / NAS / Drive detection from mountinfo + rclone.conf (shared code); follows shortcuts on local disks (`~/NAS/Plex` -> GVfs) without looking inside network mounts |
+| `crow/common/LocationDetector.*` | Local / NAS / Drive detection from mountinfo + rclone.conf (shared code); follows shortcuts on local disks (`~/NAS/Plex` -> GVfs) without looking inside network mounts; an fstab automount counts as the share on top of it, or, not opened yet, as what `/etc/fstab` says it will be |
 | `crow/common/CrowPaths.h` | Fork config/data paths and D-Bus names |
 | `crow/thumbd/main.cpp` | `crow-thumbd`: the service, plus `--status`, `--watch-json`, `--pause`, `--resume`, `--scan-now`, `--classify`, `--mounts` |
 | `crow/thumbd/Service.*` | Queue, worker pools per location, watched folders, polling, local change watching |

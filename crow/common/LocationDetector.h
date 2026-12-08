@@ -52,7 +52,10 @@ public:
     static LocationDetector fromSystem();
 
     // For tests: build from given text.
-    static LocationDetector fromText(const QByteArray &mountInfo, const QByteArray &rcloneConf);
+    // `fstab`: what an automount (autofs) point will become once opened, so
+    // a network drive not opened since login still counts as one.
+    static LocationDetector fromText(const QByteArray &mountInfo, const QByteArray &rcloneConf,
+                                     const QByteArray &fstab = {});
 
     static QList<MountEntry> parseMountInfo(const QByteArray &text);
     // remote name → backend type ("drive", "smb", "crypt", ...)
