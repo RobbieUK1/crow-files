@@ -448,6 +448,15 @@ Column {
             label: modelData.name + (modelData.connected ? "" : qsTr(" (not connected now)"))
             note: modelData.source + "  →  " + modelData.mountPoint
             Button {
+                objectName: "crowEditNetworkDriveButton"
+                text: qsTr("Change…")
+                enabled: !root.drives.busy
+                onClicked: {
+                    root.armedDrive = "";
+                    root.drives.requestEdit(modelData.id);
+                }
+            }
+            Button {
                 objectName: "crowRemoveNetworkDriveButton"
                 // Two clicks: the first asks, the second removes.
                 text: root.armedDrive === modelData.id ? qsTr("Click Again to Remove") : qsTr("Remove…")
@@ -478,7 +487,9 @@ Column {
     Connections {
         target: root.drives
         function onFinished(action, ok, error, mountPoint, cancelled) {
-            root.driveProblem = ok || cancelled ? "" : error;
+            // Adding and changing show their problems in their own dialog.
+            if (action === "remove")
+                root.driveProblem = ok || cancelled ? "" : error;
         }
     }
 

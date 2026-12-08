@@ -774,6 +774,7 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                     root.sidebarOverlayOpen = false;
                 }
                 onEmptyTrashRequested: emptyTrashConfirm.open()
+                onCrowEditNetworkDriveRequested: id => networkDriveDialog.askEdit(id) // crow-files: phase 8
                 onCrowRemoveNetworkDriveRequested: (id, name) => { // crow-files: phase 8
                     removeDriveConfirm.driveId = id;
                     removeDriveConfirm.message = qsTr("Remove the network drive “%1”?").arg(name);
@@ -1707,6 +1708,7 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
     }
 
     // crow-files: Add Network Drive; the new drive opens once it's added.
+    // The same dialog changes one.
     CrowNetworkDriveDialog {
         id: networkDriveDialog
         onClosed: root.returnFocusToView()
@@ -1715,10 +1717,12 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             if (root.currentTab)
                 root.currentTab.navigate(mountPoint);
         }
+        onSaved: root.flash(qsTr("Network drive changed."))
     }
     Connections {
         target: Platform.crowControl ? Platform.crowControl.networkDrives : null
         function onAddRequested() { if (root.active) networkDriveDialog.ask(); }
+        function onEditRequested(id) { if (root.active) networkDriveDialog.askEdit(id); }
         function onFinished(action, ok, error, mountPoint, cancelled) {
             if (action === "remove" && ok)
                 root.flash(qsTr("Network drive removed."));

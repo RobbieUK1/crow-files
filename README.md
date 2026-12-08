@@ -75,6 +75,11 @@ credit for it belongs to its author. Crow Files adds the features below.
   are listed in Preferences but never changed. Remove a drive with a
   right-click on it in the sidebar, or in Preferences; nothing on the server
   is deleted.
+- **Change a drive** (right-click it in the sidebar → Change Network
+  Drive…, or Change… in Preferences): server, share, user name, password
+  or name. It keeps its folder, so anything using it keeps working; leave
+  the password empty to keep the saved one. If the changed drive doesn't
+  connect, it's left exactly as it was.
 - **Missing tools are installed when first needed** (`nfs-utils`, `sshfs`,
   `davfs2`). SFTP signs in with your SSH key, never a stored password.
 - From a terminal: `crow-netdrive list`, `crow-netdrive remove ID`.

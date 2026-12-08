@@ -319,6 +319,135 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(mountPoint));
     }
 
+    void detailsAreReadBack()
+    {
+        // What the edit dialog is filled in with comes from the fstab block.
+        const Owner owner { 1000, 1000, QStringLiteral("/home/me") };
+        Drive d = smb();
+        d.domain = QStringLiteral("WORKGROUP");
+        QList<Listed> listed = listDrives(fstabBlock(d, QStringLiteral("/mnt/network/nas_photos"), owner, QStringLiteral("/c")));
+        QCOMPARE(listed.size(), 1);
+        QCOMPARE(listed.first().drive.server, QStringLiteral("nas.local"));
+        QCOMPARE(listed.first().drive.path, QStringLiteral("Family Photos"));
+        QCOMPARE(listed.first().drive.user, QStringLiteral("robin"));
+        QCOMPARE(listed.first().drive.domain, QStringLiteral("WORKGROUP"));
+        QCOMPARE(listed.first().drive.name, QStringLiteral("NAS Photos"));
+
+        Drive sftp;
+        sftp.id = QStringLiteral("box");
+        sftp.name = QStringLiteral("Box");
+        sftp.kind = Kind::Sftp;
+        sftp.server = QStringLiteral("box.lan");
+        sftp.user = QStringLiteral("me");
+        sftp.path = QStringLiteral("/srv/files");
+        sftp.port = 2222;
+        sftp.identityFile = QStringLiteral("/home/me/.ssh/id_ed25519");
+        listed = listDrives(fstabBlock(sftp, QStringLiteral("/mnt/network/box"), owner, {}));
+        QCOMPARE(listed.first().drive.server, QStringLiteral("box.lan"));
+        QCOMPARE(listed.first().drive.user, QStringLiteral("me"));
+        QCOMPARE(listed.first().drive.path, QStringLiteral("/srv/files"));
+        QCOMPARE(listed.first().drive.port, 2222);
+        QCOMPARE(listed.first().drive.identityFile, QStringLiteral("/home/me/.ssh/id_ed25519"));
+
+        Drive nfs;
+        nfs.id = QStringLiteral("media");
+        nfs.name = QStringLiteral("Media");
+        nfs.kind = Kind::Nfs;
+        nfs.server = QStringLiteral("10.0.0.2");
+        nfs.path = QStringLiteral("/volume1/media");
+        listed = listDrives(fstabBlock(nfs, QStringLiteral("/mnt/network/media"), owner, {}));
+        QCOMPARE(listed.first().drive.server, QStringLiteral("10.0.0.2"));
+        QCOMPARE(listed.first().drive.path, QStringLiteral("/volume1/media"));
+
+        // A block from before user names were noted: the rest still reads.
+        listed = listDrives(QStringLiteral("# >>> crow-files network drive nas\n# name: Nas\n# kind: smb\n"
+                                           "//10.0.0.9/Time\\040Machine  /mnt/network/nas  cifs  credentials=/c  0  0\n"
+                                           "# <<< crow-files network drive nas\n"));
+        QCOMPARE(listed.first().drive.path, QStringLiteral("Time Machine"));
+        QCOMPARE(listed.first().drive.user, QString());
+
+        // The saved passwords, read back to keep them.
+        QCOMPARE(smbPassword(smbCredentials(smb(), QStringLiteral("p=w d"))), QStringLiteral("p=w d"));
+        Drive dav;
+        dav.id = QStringLiteral("cloud");
+        dav.kind = Kind::WebDav;
+        dav.user = QStringLiteral("me");
+        const QString secrets = QStringLiteral("/other \"a\" \"b\"\n")
+                                + davfsSecretsBlock(dav, QStringLiteral("/mnt/network/cloud"), QStringLiteral("p\"w\\d x"));
+        QCOMPARE(davfsPassword(secrets, QStringLiteral("cloud")), QStringLiteral("p\"w\\d x"));
+        QCOMPARE(davfsPassword(secrets, QStringLiteral("nope")), QString());
+    }
+
+    void networkFolderIsOpenToEveryone()
+    {
+        // The drives' folders must be reachable by their owner, not only root.
+        const QJsonObject r = helper(addRequest(QStringLiteral("smb"), QStringLiteral("NAS Photos"), QStringLiteral("nas.local"),
+                                                QStringLiteral("photos"), QStringLiteral("robin"), QStringLiteral("s3cret")));
+        QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("error")).toString()));
+        const QString network = m_root + QStringLiteral("/mnt/network");
+        const QFile::Permissions open = QFile::ReadOther | QFile::ExeOther | QFile::ReadGroup | QFile::ExeGroup;
+        QCOMPARE(QFile::permissions(network) & open, open);
+        QCOMPARE(QFile::permissions(network + QStringLiteral("/nas_photos")) & open, open);
+
+        // One made private by the first version is mended by any request.
+        QFile::setPermissions(network, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        helper({ { QStringLiteral("action"), QStringLiteral("remove") }, { QStringLiteral("id"), QStringLiteral("nothing") } });
+        QCOMPARE(QFile::permissions(network) & open, open);
+    }
+
+    void helperChangesADriveInPlace()
+    {
+        QJsonObject r = helper(addRequest(QStringLiteral("smb"), QStringLiteral("NAS Photos"), QStringLiteral("nas.local"),
+                                          QStringLiteral("Family Photos"), QStringLiteral("robin"), QStringLiteral("s3cret")));
+        QVERIFY(r.value(QStringLiteral("ok")).toBool());
+        const QString mountPoint = r.value(QStringLiteral("mountPoint")).toString();
+        const QString cred = m_root + QStringLiteral("/etc/crow-files/netdrives/nas_photos.cred");
+
+        // New name and share, no password: the saved one is kept, the folder too.
+        QJsonObject edit = addRequest(QStringLiteral("smb"), QStringLiteral("Plex"), QStringLiteral("nas.local"),
+                                      QStringLiteral("plex"), QStringLiteral("robin2"));
+        edit.insert(QStringLiteral("action"), QStringLiteral("edit"));
+        edit.insert(QStringLiteral("id"), QStringLiteral("nas_photos"));
+        edit.insert(QStringLiteral("keepPassword"), true);
+        QFile::remove(m_log);
+        r = helper(edit);
+        QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("error")).toString()));
+        QCOMPARE(r.value(QStringLiteral("mountPoint")).toString(), mountPoint);
+        QCOMPARE(readFile(cred), QStringLiteral("username=robin2\npassword=s3cret\n"));
+        QList<Listed> listed = listDrives(fstab());
+        QCOMPARE(listed.size(), 1);
+        QCOMPARE(listed.first().name, QStringLiteral("Plex"));
+        QCOMPARE(listed.first().source, QStringLiteral("//nas.local/plex"));
+        QCOMPARE(listed.first().drive.user, QStringLiteral("robin2"));
+        QVERIFY(fstab().startsWith(QString::fromLatin1(kOwnersFstab)));
+        QVERIFY(log().contains(QStringLiteral("systemctl stop ") + unitName(mountPoint)));
+        QVERIFY(log().contains(QStringLiteral("systemctl start ") + unitName(mountPoint) + QStringLiteral(".mount")));
+
+        // A change that doesn't connect leaves the drive exactly as it was.
+        const QString before = fstab();
+        writeFile(m_tmp.filePath(QStringLiteral("fake/FAIL_MOUNT")), "");
+        edit.insert(QStringLiteral("keepPassword"), false);
+        edit.insert(QStringLiteral("password"), QStringLiteral("new"));
+        r = helper(edit);
+        QVERIFY(!r.value(QStringLiteral("ok")).toBool());
+        QVERIFY2(r.value(QStringLiteral("error")).toString().contains(QStringLiteral("left as it was")),
+                 qPrintable(r.value(QStringLiteral("error")).toString()));
+        QCOMPARE(fstab(), before);
+        QCOMPARE(readFile(cred), QStringLiteral("username=robin2\npassword=s3cret\n"));
+        QFile::remove(m_tmp.filePath(QStringLiteral("fake/FAIL_MOUNT")));
+
+        // In use: refused, nothing changed. An unknown id: refused.
+        writeFile(m_tmp.filePath(QStringLiteral("fake/IN_USE")), "");
+        r = helper(edit);
+        QVERIFY(r.value(QStringLiteral("error")).toString().contains(QStringLiteral("in use")));
+        QCOMPARE(fstab(), before);
+        QFile::remove(m_tmp.filePath(QStringLiteral("fake/IN_USE")));
+        edit.insert(QStringLiteral("id"), QStringLiteral("nothing"));
+        r = helper(edit);
+        QVERIFY(!r.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(fstab(), before);
+    }
+
     void helperTakesOutADriveThatDoesntConnect()
     {
         writeFile(m_tmp.filePath(QStringLiteral("fake/FAIL_MOUNT")), "");
@@ -388,6 +517,31 @@ private Q_SLOTS:
         QJsonObject list = runJson(cli, { QStringLiteral("list"), QStringLiteral("--json") }, {});
         QCOMPARE(list.value(QStringLiteral("drives")).toArray().size(), 1);
         QCOMPARE(list.value(QStringLiteral("others")).toArray().size(), 1);   // the owner's own Plex line
+
+        // The drive's details come with the list, to change it.
+        const QJsonObject listedDrive = list.value(QStringLiteral("drives")).toArray().first().toObject().value(QStringLiteral("drive")).toObject();
+        QCOMPARE(listedDrive.value(QStringLiteral("path")).toString(), QStringLiteral("photos"));
+        QCOMPARE(listedDrive.value(QStringLiteral("user")).toString(), QStringLiteral("robin"));
+
+        // Changing it without a password: no sign-in check (only root can
+        // read the saved one); the bookmark takes the new name.
+        QFile::remove(m_log);
+        request = addRequest(QStringLiteral("smb"), QStringLiteral("Holiday Photos"), QStringLiteral("nas.local"),
+                             QStringLiteral("photos"), QStringLiteral("robin"));
+        r = runJson(cli, { QStringLiteral("edit"), QStringLiteral("nas_photos"), QStringLiteral("--json") }, QJsonDocument(request).toJson());
+        QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("error")).toString()));
+        QVERIFY(!log().contains(QStringLiteral("smbclient")));
+        QCOMPARE(r.value(QStringLiteral("mountPoint")).toString(), mountPoint);
+        const QString bookmarks = readFile(m_tmp.filePath(QStringLiteral("bookmarks")));
+        QVERIFY(bookmarks.contains(QStringLiteral("file://") + mountPoint + QStringLiteral(" Holiday Photos")));
+        QVERIFY(!bookmarks.contains(QStringLiteral(" NAS Photos")));
+        QCOMPARE(readFile(m_root + QStringLiteral("/etc/crow-files/netdrives/nas_photos.cred")),
+                 QStringLiteral("username=robin\npassword=s3cret\n"));
+        // With a new password, the sign-in is checked first.
+        request = addRequest(QStringLiteral("smb"), QStringLiteral("Holiday Photos"), QStringLiteral("nas.local"),
+                             QStringLiteral("photos"), QStringLiteral("wrong"), QStringLiteral("x"));
+        r = runJson(cli, { QStringLiteral("edit"), QStringLiteral("nas_photos"), QStringLiteral("--json") }, QJsonDocument(request).toJson());
+        QVERIFY(r.value(QStringLiteral("error")).toString().contains(QStringLiteral("user name or password")));
 
         r = runJson(cli, { QStringLiteral("remove"), QStringLiteral("nas_photos"), QStringLiteral("--json") }, {});
         QVERIFY(r.value(QStringLiteral("ok")).toBool());

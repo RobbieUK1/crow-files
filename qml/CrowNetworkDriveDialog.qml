@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Omanta.Runtime
 
-// crow-files: Add Network Drive (phase 8 step 2). A permanent drive: SMB,
+// crow-files: Add Network Drive (phase 8 step 2), and the same dialog to
+// change one (askEdit): same folder, an empty password keeps the saved one. A permanent drive: SMB,
 // NFS, SFTP or WebDAV, added to /etc/fstab by crow-netdrive with the admin
 // password, so it's there after every restart and for every program (Plex
 // included). The sign-in is checked before the password is asked for, and a
@@ -20,9 +21,14 @@ Dialog {
     property bool findingShares: false
     property string problem: ""
     property string shareProblem: ""
+    // The drive being changed ("" when adding one).
+    property string editId: ""
+    readonly property bool editing: editId !== ""
 
     // The new drive's folder, to open it.
     signal added(string mountPoint)
+    // A drive was changed.
+    signal saved(string mountPoint)
 
     anchors.centerIn: Overlay.overlay
     margins: Sizes.px(8)
@@ -31,9 +37,47 @@ Dialog {
     width: Sizes.fit(500, Overlay.overlay ? Overlay.overlay.width : 0)
     modal: true
     closePolicy: root.drives && root.drives.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
-    title: qsTr("Add Network Drive")
+    title: editing ? qsTr("Change Network Drive") : qsTr("Add Network Drive")
 
     function ask() {
+        clear();
+        editId = "";
+        kindBox.currentIndex = 0;
+        if (root.drives)
+            root.drives.refresh();
+        open();
+        serverField.forceActiveFocus();
+    }
+
+    // Opens the dialog filled in with drive `id`, to change it.
+    function askEdit(id) {
+        const listed = root.drives ? root.drives.drives.find(d => d.id === id) : undefined;
+        if (!listed)
+            return;
+        const d = listed.drive || {};
+        clear();
+        editId = id;
+        kindBox.currentIndex = Math.max(0, kinds.indexOf(d.kind || listed.kind));
+        serverField.text = d.server || "";
+        if (kind === "smb") {
+            shareField.model = d.path ? [d.path] : [];
+            shareField.editText = d.path || "";
+        } else {
+            folderField.text = d.path || "";
+        }
+        userField.text = d.user || "";
+        domainField.text = d.domain || "";
+        portField.text = d.port > 0 ? String(d.port) : "";
+        nameField.text = listed.name;
+        nameEdited = true;
+        const key = keyBox.find(d.identityFile || "");
+        if (key >= 0)
+            keyBox.currentIndex = key;
+        open();
+        serverField.forceActiveFocus();
+    }
+
+    function clear() {
         for (const field of [serverField, folderField, userField, passwordField, domainField, portField, nameField])
             field.text = "";
         shareField.model = [];
@@ -41,10 +85,6 @@ Dialog {
         nameEdited = false;
         problem = "";
         shareProblem = "";
-        if (root.drives)
-            root.drives.refresh();
-        open();
-        serverField.forceActiveFocus();
     }
 
     // What the name box suggests until it's typed in: the share or folder's
@@ -92,7 +132,11 @@ Dialog {
             port: kind === "sftp" && portField.text !== "" ? parseInt(portField.text) : 0,
             identityFile: kind === "sftp" ? keyBox.currentText : ""
         };
-        root.drives.add(drive, kind === "smb" || kind === "webdav" ? passwordField.text : "");
+        const password = kind === "smb" || kind === "webdav" ? passwordField.text : "";
+        if (editing)
+            root.drives.edit(editId, drive, password);
+        else
+            root.drives.add(drive, password);
     }
 
     Connections {
@@ -108,12 +152,15 @@ Dialog {
             root.refreshName();
         }
         function onFinished(action, ok, error, mountPoint, cancelled) {
-            if (action !== "add" || !root.visible)
+            if (action !== (root.editing ? "edit" : "add") || !root.visible)
                 return;
             if (ok) {
                 passwordField.text = "";
                 root.close();
-                root.added(mountPoint);
+                if (root.editing)
+                    root.saved(mountPoint);
+                else
+                    root.added(mountPoint);
             } else {
                 root.problem = error;
             }
@@ -144,8 +191,11 @@ Dialog {
         Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            text: qsTr("The drive is added for good: it connects by itself when opened, after every restart, "
-                       + "and other programs (Plex, say) see it too. Your admin password is asked for once.")
+            text: root.editing
+                  ? qsTr("The drive keeps its folder, so anything that uses it (Plex, say) keeps working. "
+                         + "If it doesn't connect after the change, it's left as it was.")
+                  : qsTr("The drive is added for good: it connects by itself when opened, after every restart, "
+                         + "and other programs (Plex, say) see it too. Your admin password is asked for once.")
             color: Colors.textDim
             font.pixelSize: Sizes.text(12)
             wrapMode: Text.WordWrap
@@ -162,6 +212,7 @@ Dialog {
                 id: kindBox
                 objectName: "crowNetdriveKind"
                 Layout.fillWidth: true
+                enabled: !root.editing
                 model: [qsTr("SMB (Windows, most NAS boxes)"), qsTr("NFS (Linux, NAS)"),
                         qsTr("SFTP (any computer with SSH)"), qsTr("WebDAV (Nextcloud and other web storage)")]
                 onCurrentIndexChanged: { root.problem = ""; root.refreshName(); }
@@ -260,6 +311,7 @@ Dialog {
                 objectName: "crowNetdrivePassword"
                 visible: root.kind === "smb" || root.kind === "webdav"
                 Layout.fillWidth: true
+                placeholderText: root.editing ? qsTr("leave empty to keep the saved password") : ""
                 echoMode: TextInput.Password
                 color: Colors.text
                 selectByMouse: true
@@ -327,7 +379,7 @@ Dialog {
         }
         Button {
             objectName: "crowNetdriveAdd"
-            text: qsTr("Add")
+            text: root.editing ? qsTr("Save") : qsTr("Add")
             enabled: root.complete && root.drives !== null && !root.drives.busy
             DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
             onClicked: root.submit()

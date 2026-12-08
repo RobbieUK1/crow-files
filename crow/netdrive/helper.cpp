@@ -3,6 +3,7 @@
 // request as JSON on stdin, one answer as JSON on stdout:
 //
 //   {"action":"add", "drive":{kind,name,server,path,user,domain,port,identityFile}, "password":"…"}
+//   {"action":"edit", "id":"…", "drive":{…}, "password":"…", "keepPassword":true}
 //   {"action":"remove", "id":"…"}
 //
 // It writes only its own marked blocks in /etc/fstab and /etc/davfs2/secrets,
@@ -140,6 +141,71 @@ QString whyNotMounted(const Setup &s, const QString &unit, const QString &system
     return text.isEmpty() ? QStringLiteral("it didn't connect") : text;
 }
 
+const QFile::Permissions kOpenFolder = kPublic | QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther;
+
+// /mnt/network: everyone must be able to go in (the umask here makes new
+// folders private), or the drives inside can't be opened by their owner.
+bool openMountRoot(const Setup &s, bool make)
+{
+    const QString root = s.path(QStringLiteral("/mnt/network"));
+    if (!QFileInfo::exists(root) && (!make || !QDir().mkpath(root)))
+        return false;
+    return QFile::setPermissions(root, kOpenFolder);
+}
+
+// What a drive needs before it's written: its SSH key checked, the program
+// that mounts it installed. "" when ready.
+QString prepare(const Setup &s, const Drive &d)
+{
+    if (d.kind == Kind::Sftp) {
+        // The key must be the owner's own, in their .ssh folder.
+        const QString ssh = QDir(s.owner.home + QStringLiteral("/.ssh")).canonicalPath();
+        const QFileInfo key(d.identityFile);
+        if (ssh.isEmpty() || !key.isFile() || !key.canonicalFilePath().startsWith(ssh + QLatin1Char('/')))
+            return QStringLiteral("choose an SSH key from your .ssh folder");
+        if (!QFileInfo::exists(ssh + QStringLiteral("/known_hosts")))
+            return QStringLiteral("connect to the server once with ssh first, so its key is known");
+    }
+    if (!haveProgram(s, mountProgram(d.kind))) {
+        QString said;
+        if (!run(s.pacman, { QStringLiteral("-S"), QStringLiteral("--needed"), QStringLiteral("--noconfirm"), package(d.kind) },
+                 600000, &said)
+            || !haveProgram(s, mountProgram(d.kind)))
+            return QStringLiteral("couldn't install %1 (%2)").arg(package(d.kind), said.section(QLatin1Char('\n'), -1));
+    }
+    return {};
+}
+
+// Stops a drive's mount (to change or remove it); false when it's in use.
+bool stopDrive(const Setup &s, const QString &unit)
+{
+    run(s.systemctl, { QStringLiteral("stop"), unit + QStringLiteral(".automount"), unit + QStringLiteral(".mount") }, 60000);
+    if (run(s.systemctl, { QStringLiteral("is-active"), QStringLiteral("--quiet"), unit + QStringLiteral(".mount") }, 10000)) {
+        run(s.systemctl, { QStringLiteral("start"), unit + QStringLiteral(".automount") }, 30000);
+        return false;
+    }
+    return true;
+}
+
+// Starts a drive's mount now; "" when it connected, else why not.
+QString startDrive(const Setup &s, const QString &unit)
+{
+    QString said;
+    run(s.systemctl, { QStringLiteral("daemon-reload") }, 30000);
+    run(s.systemctl, { QStringLiteral("start"), unit + QStringLiteral(".automount") }, 30000, &said);
+    if (run(s.systemctl, { QStringLiteral("start"), unit + QStringLiteral(".mount") }, 60000, &said))
+        return {};
+    return whyNotMounted(s, unit, said);
+}
+
+bool backUpFstab(const QString &fstabPath)
+{
+    if (!QFile::exists(fstabPath))
+        return true;
+    QFile::remove(fstabPath + QStringLiteral(".crow-files.bak"));
+    return QFile::copy(fstabPath, fstabPath + QStringLiteral(".crow-files.bak"));
+}
+
 struct Written
 {
     QString fstab;           // the file as it was
@@ -166,17 +232,10 @@ void undo(const Setup &s, const Written &w, const QString &unit)
 
 int add(const Setup &s, const QJsonObject &request)
 {
-    const QJsonObject in = request.value(QLatin1String("drive")).toObject();
-    Drive d;
-    if (!kindFromName(in.value(QLatin1String("kind")).toString(), &d.kind))
+    bool known = false;
+    Drive d = driveFromJson(request.value(QLatin1String("drive")).toObject(), &known);
+    if (!known)
         return fail(QStringLiteral("unknown kind of drive"));
-    d.name = in.value(QLatin1String("name")).toString().trimmed();
-    d.server = in.value(QLatin1String("server")).toString().trimmed();
-    d.path = in.value(QLatin1String("path")).toString();
-    d.user = in.value(QLatin1String("user")).toString().trimmed();
-    d.domain = in.value(QLatin1String("domain")).toString().trimmed();
-    d.port = in.value(QLatin1String("port")).toInt();
-    d.identityFile = in.value(QLatin1String("identityFile")).toString();
     const QString password = request.value(QLatin1String("password")).toString();
 
     const QString fstabPath = s.path(QStringLiteral("/etc/fstab"));
@@ -195,24 +254,8 @@ int add(const Setup &s, const QJsonObject &request)
     if (const QString problem = problemWithPassword(d.kind, password); !problem.isEmpty())
         return fail(problem);
 
-    if (d.kind == Kind::Sftp) {
-        // The key must be the owner's own, in their .ssh folder.
-        const QString ssh = QDir(s.owner.home + QStringLiteral("/.ssh")).canonicalPath();
-        const QFileInfo key(d.identityFile);
-        if (ssh.isEmpty() || !key.isFile() || !key.canonicalFilePath().startsWith(ssh + QLatin1Char('/')))
-            return fail(QStringLiteral("choose an SSH key from your .ssh folder"));
-        if (!QFileInfo::exists(ssh + QStringLiteral("/known_hosts")))
-            return fail(QStringLiteral("connect to the server once with ssh first, so its key is known"));
-    }
-
-    // The program that mounts this kind, installed if it's missing.
-    if (!haveProgram(s, mountProgram(d.kind))) {
-        QString said;
-        if (!run(s.pacman, { QStringLiteral("-S"), QStringLiteral("--needed"), QStringLiteral("--noconfirm"), package(d.kind) },
-                 600000, &said)
-            || !haveProgram(s, mountProgram(d.kind)))
-            return fail(QStringLiteral("couldn't install %1 (%2)").arg(package(d.kind), said.section(QLatin1Char('\n'), -1)));
-    }
+    if (const QString problem = prepare(s, d); !problem.isEmpty())
+        return fail(problem);
 
     w.mountPoint = mountRoot + QLatin1Char('/') + d.id;
     const QString unit = unitName(w.mountPoint);
@@ -224,11 +267,8 @@ int add(const Setup &s, const QJsonObject &request)
         return fail(error);
 
     // Write: a copy of fstab first, then the sign-in, the folder, fstab.
-    if (QFile::exists(fstabPath)) {
-        QFile::remove(fstabPath + QStringLiteral(".crow-files.bak"));
-        if (!QFile::copy(fstabPath, fstabPath + QStringLiteral(".crow-files.bak")))
-            return fail(QStringLiteral("couldn't keep a copy of /etc/fstab, so nothing was changed"));
-    }
+    if (!backUpFstab(fstabPath))
+        return fail(QStringLiteral("couldn't keep a copy of /etc/fstab, so nothing was changed"));
     if (!credentials.isEmpty()) {
         const QString dir = QFileInfo(credentials).absolutePath();
         if (!QDir().mkpath(dir) || !QFile::setPermissions(dir, kPrivate | QFile::ExeOwner)
@@ -250,11 +290,11 @@ int add(const Setup &s, const QJsonObject &request)
         w.secretsChanged = true;
     }
     if (!QFileInfo::exists(w.mountPoint)) {
-        if (!QDir().mkpath(w.mountPoint)) {
+        if (!openMountRoot(s, true) || !QDir().mkpath(w.mountPoint)) {
             undo(s, w, unit);
             return fail(QStringLiteral("couldn't make %1").arg(w.mountPoint));
         }
-        QFile::setPermissions(w.mountPoint, kPublic | QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
+        QFile::setPermissions(w.mountPoint, kOpenFolder);
         w.madeMountPoint = true;
     } else if (!QDir(w.mountPoint).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) {
         undo(s, w, unit);
@@ -266,16 +306,121 @@ int add(const Setup &s, const QJsonObject &request)
     }
 
     // Connect now: a drive that doesn't is taken out again.
-    QString said;
-    run(s.systemctl, { QStringLiteral("daemon-reload") }, 30000);
-    run(s.systemctl, { QStringLiteral("start"), unit + QStringLiteral(".automount") }, 30000, &said);
-    if (!run(s.systemctl, { QStringLiteral("start"), unit + QStringLiteral(".mount") }, 60000, &said)) {
-        const QString why = whyNotMounted(s, unit, said);
+    if (const QString why = startDrive(s, unit); !why.isEmpty()) {
         undo(s, w, unit);
         return fail(QStringLiteral("Couldn't connect: %1. Nothing was added.").arg(why));
     }
     answer({ { QStringLiteral("ok"), true }, { QStringLiteral("id"), d.id }, { QStringLiteral("name"), d.name },
              { QStringLiteral("mountPoint"), w.mountPoint } });
+    return 0;
+}
+
+// Changes a drive in place: same id, same folder (so whatever uses the
+// folder, Plex say, keeps working). An empty password keeps the one saved.
+// A drive that doesn't connect after the change is put back as it was.
+int edit(const Setup &s, const QJsonObject &request)
+{
+    const QString id = request.value(QLatin1String("id")).toString();
+    bool known = false;
+    Drive d = driveFromJson(request.value(QLatin1String("drive")).toObject(), &known);
+    if (!known)
+        return fail(QStringLiteral("unknown kind of drive"));
+    d.id = id;
+    if (const QString problem = problemWith(d); !problem.isEmpty())
+        return fail(problem);
+    const bool keepPassword = request.value(QLatin1String("keepPassword")).toBool();
+    QString password = request.value(QLatin1String("password")).toString();
+    if (!keepPassword)
+        if (const QString problem = problemWithPassword(d.kind, password); !problem.isEmpty())
+            return fail(problem);
+
+    const QString fstabPath = s.path(QStringLiteral("/etc/fstab"));
+    QString fstab;
+    if (!readFile(fstabPath, &fstab))
+        return fail(QStringLiteral("couldn't read /etc/fstab"));
+    Listed old;
+    for (const Listed &l : listDrives(fstab))
+        if (l.id == id)
+            old = l;
+    if (old.mountPoint.isEmpty())
+        return fail(QStringLiteral("there's no drive %1 in /etc/fstab").arg(id));
+    const QString mountPoint = old.mountPoint;
+    const QString unit = unitName(mountPoint);
+
+    // The sign-in as it is now (to keep its password, and to put it back).
+    const QString credentials = s.path(QStringLiteral("/etc/crow-files/netdrives/")) + id + QStringLiteral(".cred");
+    const QString secretsPath = s.path(QStringLiteral("/etc/davfs2/secrets"));
+    QString oldCredentials, oldSecrets;
+    readFile(credentials, &oldCredentials);
+    readFile(secretsPath, &oldSecrets);
+    if (keepPassword && (d.kind == Kind::Smb || d.kind == Kind::WebDav)) {
+        const bool had = old.kind == d.kind
+                         && (d.kind == Kind::Smb ? oldCredentials.contains(QLatin1String("password="))
+                                                 : oldSecrets.contains(blockBegin(id) + QLatin1Char('\n')));
+        if (!had)
+            return fail(QStringLiteral("type the password: there's none saved for this kind of drive"));
+        password = d.kind == Kind::Smb ? smbPassword(oldCredentials) : davfsPassword(oldSecrets, id);
+    }
+
+    if (const QString problem = prepare(s, d); !problem.isEmpty())
+        return fail(problem);
+
+    QString newFstab, error;
+    if (!withBlock(withoutBlock(fstab, id), id, fstabBlock(d, mountPoint, s.owner, d.kind == Kind::Smb ? credentials : QString()),
+                   mountPoint, &newFstab, &error))
+        return fail(error);
+    bool inSecrets = false;
+    QString newSecrets = withoutBlock(oldSecrets, id, &inSecrets);
+    if (d.kind == Kind::WebDav
+        && !withBlock(newSecrets, id, davfsSecretsBlock(d, mountPoint, password), QStringLiteral("\x01"), &newSecrets, &error))
+        return fail(error);
+    const bool secretsChange = inSecrets || d.kind == Kind::WebDav;
+
+    if (!stopDrive(s, unit))
+        return fail(QStringLiteral("the drive is in use (close any window or terminal using it), so it wasn't changed"));
+    openMountRoot(s, true);
+
+    // Puts everything back as it was, connected again the old way.
+    const auto putBack = [&] {
+        run(s.systemctl, { QStringLiteral("stop"), unit + QStringLiteral(".automount"), unit + QStringLiteral(".mount") }, 30000);
+        writeFile(fstabPath, fstab, kPublic);
+        if (oldCredentials.isEmpty())
+            QFile::remove(credentials);
+        else
+            writeFile(credentials, oldCredentials, kPrivate);
+        if (secretsChange)
+            writeFile(secretsPath, oldSecrets, kPrivate);
+        run(s.systemctl, { QStringLiteral("daemon-reload") }, 30000);
+        run(s.systemctl, { QStringLiteral("start"), unit + QStringLiteral(".automount") }, 30000);
+    };
+
+    if (!backUpFstab(fstabPath)) {
+        putBack();
+        return fail(QStringLiteral("couldn't keep a copy of /etc/fstab, so nothing was changed"));
+    }
+    bool written = true;
+    if (d.kind == Kind::Smb) {
+        const QString dir = QFileInfo(credentials).absolutePath();
+        written = QDir().mkpath(dir) && QFile::setPermissions(dir, kPrivate | QFile::ExeOwner)
+                  && writeFile(credentials, smbCredentials(d, password), kPrivate);
+    } else {
+        QFile::remove(credentials);
+    }
+    if (written && secretsChange)
+        written = QDir().mkpath(QFileInfo(secretsPath).absolutePath()) && writeFile(secretsPath, newSecrets, kPrivate);
+    if (written)
+        written = writeFile(fstabPath, newFstab, kPublic);
+    if (!written) {
+        putBack();
+        return fail(QStringLiteral("couldn't save the change, so the drive was left as it was"));
+    }
+
+    if (const QString why = startDrive(s, unit); !why.isEmpty()) {
+        putBack();
+        return fail(QStringLiteral("Couldn't connect: %1. The drive was left as it was.").arg(why));
+    }
+    answer({ { QStringLiteral("ok"), true }, { QStringLiteral("id"), id }, { QStringLiteral("name"), d.name },
+             { QStringLiteral("mountPoint"), mountPoint } });
     return 0;
 }
 
@@ -303,15 +448,10 @@ int remove(const Setup &s, const QJsonObject &request)
         return fail(QStringLiteral("there's no drive %1 in /etc/fstab").arg(id));
     const QString unit = unitName(mountPoint);
 
-    QString said;
-    run(s.systemctl, { QStringLiteral("stop"), unit + QStringLiteral(".automount"), unit + QStringLiteral(".mount") }, 60000, &said);
-    if (run(s.systemctl, { QStringLiteral("is-active"), QStringLiteral("--quiet"), unit + QStringLiteral(".mount") }, 10000)) {
-        run(s.systemctl, { QStringLiteral("start"), unit + QStringLiteral(".automount") }, 30000);
+    if (!stopDrive(s, unit))
         return fail(QStringLiteral("the drive is in use (close any window or terminal using it), so it wasn't removed"));
-    }
 
-    QFile::remove(fstabPath + QStringLiteral(".crow-files.bak"));
-    QFile::copy(fstabPath, fstabPath + QStringLiteral(".crow-files.bak"));
+    backUpFstab(fstabPath);
     if (!writeFile(fstabPath, withoutBlock(fstab, id), kPublic))
         return fail(QStringLiteral("couldn't write /etc/fstab"));
     QFile::remove(s.path(QStringLiteral("/etc/crow-files/netdrives/")) + id + QStringLiteral(".cred"));
@@ -375,6 +515,9 @@ int main(int argc, char *argv[])
     if (parseError.error != QJsonParseError::NoError)
         return fail(QStringLiteral("the request isn't readable"));
     const QString action = request.value(QLatin1String("action")).toString();
+    openMountRoot(s, false); // mends a /mnt/network made private by an earlier version
+    if (action == QLatin1String("edit"))
+        return edit(s, request);
     if (action == QLatin1String("add"))
         return add(s, request);
     if (action == QLatin1String("remove"))

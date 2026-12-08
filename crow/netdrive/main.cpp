@@ -5,6 +5,7 @@
 //   crow-netdrive list [--json]
 //   crow-netdrive shares SERVER [--user USER]     (password on stdin with --user)
 //   crow-netdrive add [--json]                    (the request as JSON on stdin)
+//   crow-netdrive edit ID [--json]                (the same; no password keeps it)
 //   crow-netdrive remove ID [--json]
 
 #include "NetDrives.h"
@@ -278,7 +279,8 @@ int list(bool json)
         drives.append(QJsonObject { { QStringLiteral("id"), l.id }, { QStringLiteral("name"), l.name },
                                     { QStringLiteral("kind"), kindName(l.kind) }, { QStringLiteral("source"), l.source },
                                     { QStringLiteral("mountPoint"), l.mountPoint },
-                                    { QStringLiteral("connected"), mounted.contains(l.mountPoint) } });
+                                    { QStringLiteral("connected"), mounted.contains(l.mountPoint) },
+                                    { QStringLiteral("drive"), toJson(l.drive) } });
     for (const Listed &l : otherNetworkMounts(fstab))
         others.append(QJsonObject { { QStringLiteral("name"), l.name }, { QStringLiteral("kind"), kindName(l.kind) },
                                     { QStringLiteral("source"), l.source }, { QStringLiteral("mountPoint"), l.mountPoint },
@@ -367,44 +369,52 @@ int shares(const QString &server, const QString &user, bool json)
     return 0;
 }
 
-int add(bool json)
+// add, and edit (with the drive's id): checks the sign-in, then asks the helper.
+int addOrEdit(const QString &id, bool json)
 {
     QFile in;
     in.open(stdin, QIODevice::ReadOnly);
     const QJsonObject request = QJsonDocument::fromJson(in.read(65536)).object();
     const QJsonObject drive = request.value(QLatin1String("drive")).toObject();
     const QString password = request.value(QLatin1String("password")).toString();
+    const bool editing = !id.isEmpty();
 
-    Drive d;
-    if (!kindFromName(drive.value(QLatin1String("kind")).toString(), &d.kind)) {
+    bool known = false;
+    Drive d = driveFromJson(drive, &known);
+    if (!known) {
         report({ { QStringLiteral("ok"), false }, { QStringLiteral("error"), QStringLiteral("unknown kind of drive") } }, json, {});
         return 1;
     }
-    d.id = QStringLiteral("check");
-    d.name = drive.value(QLatin1String("name")).toString().trimmed();
-    d.server = drive.value(QLatin1String("server")).toString().trimmed();
-    d.path = drive.value(QLatin1String("path")).toString();
-    d.user = drive.value(QLatin1String("user")).toString().trimmed();
-    d.domain = drive.value(QLatin1String("domain")).toString().trimmed();
-    d.port = drive.value(QLatin1String("port")).toInt();
-    d.identityFile = drive.value(QLatin1String("identityFile")).toString();
+    d.id = editing ? id : QStringLiteral("check");
+    // Editing an SMB or WebDAV drive without a password keeps the saved one
+    // (only root can read it, so the sign-in is checked by connecting).
+    const bool keepPassword = editing && password.isEmpty() && (d.kind == Kind::Smb || d.kind == Kind::WebDav);
     QString problem = problemWith(d);
-    if (problem.isEmpty())
+    if (problem.isEmpty() && !keepPassword)
         problem = problemWithPassword(d.kind, password);
-    if (problem.isEmpty())
+    if (problem.isEmpty() && !keepPassword)
         problem = check(d, password);
     if (!problem.isEmpty()) {
         report({ { QStringLiteral("ok"), false }, { QStringLiteral("error"), problem } }, json, {});
         return 1;
     }
 
-    QJsonObject toHelper { { QStringLiteral("action"), QStringLiteral("add") }, { QStringLiteral("drive"), drive },
-                           { QStringLiteral("password"), password } };
+    QJsonObject toHelper { { QStringLiteral("action"), editing ? QStringLiteral("edit") : QStringLiteral("add") },
+                           { QStringLiteral("drive"), drive }, { QStringLiteral("password"), password } };
+    if (editing) {
+        toHelper.insert(QStringLiteral("id"), id);
+        toHelper.insert(QStringLiteral("keepPassword"), keepPassword);
+    }
     const QJsonObject result = helper(toHelper);
-    if (result.value(QLatin1String("ok")).toBool())
-        addBookmark(result.value(QLatin1String("mountPoint")).toString(), result.value(QLatin1String("name")).toString());
-    report(result, json, QStringLiteral("Added %1 at %2").arg(result.value(QLatin1String("name")).toString(),
-                                                              result.value(QLatin1String("mountPoint")).toString()));
+    if (result.value(QLatin1String("ok")).toBool()) {
+        const QString mountPoint = result.value(QLatin1String("mountPoint")).toString();
+        if (editing)
+            removeBookmark(mountPoint); // then added again with the new name
+        addBookmark(mountPoint, result.value(QLatin1String("name")).toString());
+    }
+    report(result, json, QStringLiteral("%1 %2 at %3").arg(editing ? QStringLiteral("Changed") : QStringLiteral("Added"),
+                                                           result.value(QLatin1String("name")).toString(),
+                                                           result.value(QLatin1String("mountPoint")).toString()));
     return result.value(QLatin1String("ok")).toBool() ? 0 : 1;
 }
 
@@ -423,9 +433,10 @@ void usage()
              "  crow-netdrive list [--json]\n"
              "  crow-netdrive shares SERVER [--user USER] [--json]   (password on stdin with --user)\n"
              "  crow-netdrive add [--json]                           (the drive as JSON on stdin)\n"
+             "  crow-netdrive edit ID [--json]                       (the same; no password keeps it)\n"
              "  crow-netdrive remove ID [--json]\n"
              "\nPermanent network drives (SMB, NFS, SFTP, WebDAV) in /etc/fstab, added and removed\n"
-             "with an admin password. See Crow Files' README.\n";
+             "with an admin password, and changed. See Crow Files' README.\n";
 }
 
 } // namespace
@@ -446,7 +457,9 @@ int main(int argc, char *argv[])
     if (command == QLatin1String("shares") && args.size() == 2)
         return shares(args.at(1), user, json);
     if (command == QLatin1String("add") && args.size() == 1)
-        return add(json);
+        return addOrEdit({}, json);
+    if (command == QLatin1String("edit") && args.size() == 2 && !args.at(1).isEmpty())
+        return addOrEdit(args.at(1), json);
     if (command == QLatin1String("remove") && args.size() == 2)
         return remove(args.at(1), json);
     usage();

@@ -3685,11 +3685,13 @@ void TestQmlViews::pickerBookmarksDoNotReorder()
 // after a question. A stand-in crow-netdrive: never pkexec, never /etc.
 void TestQmlViews::crowNetworkDriveAddAndRemove()
 {
+    // crow-files: and change (phase 8)
     QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
     const QString fake = qEnvironmentVariable("FAKE_NETDRIVE_DIR");
     QVERIFY(!fake.isEmpty());
     QFile::remove(fake + QStringLiteral("/calls.log"));
     QFile::remove(fake + QStringLiteral("/list.json"));
+    QFile::remove(fake + QStringLiteral("/edit.json"));
     TempTree tree;
     QTemporaryDir config;
     for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
@@ -3777,6 +3779,52 @@ void TestQmlViews::crowNetworkDriveAddAndRemove()
     }()));
     QObject *rowMenu = named("sidebarRowMenu");
     QVERIFY(rowMenu);
+    const auto menuItem = [rowMenu](const char *name) -> QQuickItem * {
+        for (int i = 0; i < rowMenu->property("count").toInt(); ++i) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(rowMenu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+            if (item && item->objectName() == QLatin1String(name))
+                return item;
+        }
+        return nullptr;
+    };
+
+    // Change it from the sidebar: the dialog comes filled in; an empty
+    // password keeps the saved one.
+    rowMenu->setProperty("rowLocation", mountPoint);
+    rowMenu->setProperty("rowSection", QStringLiteral("Bookmarks"));
+    QVERIFY(QMetaObject::invokeMethod(rowMenu, "popup"));
+    QTRY_VERIFY(rowMenu->property("opened").toBool());
+    QQuickItem *change = menuItem("crowEditNetworkDrive");
+    QVERIFY(change);
+    QTRY_VERIFY(change->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(change, "click"));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QCOMPARE(dialog->property("editId").toString(), QStringLiteral("photos"));
+    QCOMPARE(field("crowNetdriveServer")->property("text").toString(), QStringLiteral("nas.local"));
+    QCOMPARE(field("crowNetdriveShare")->property("editText").toString(), QStringLiteral("Family Photos"));
+    QCOMPARE(field("crowNetdriveUser")->property("text").toString(), QStringLiteral("robin"));
+    QCOMPARE(field("crowNetdrivePassword")->property("text").toString(), QString());
+    QCOMPARE(field("crowNetdriveName")->property("text").toString(), QStringLiteral("Photos"));
+    QVERIFY(!field("crowNetdriveKind")->isEnabled());
+    QCOMPARE(add->property("text").toString(), QStringLiteral("Save"));
+    field("crowNetdriveName")->setProperty("text", QStringLiteral("Holiday Photos"));
+    QTRY_VERIFY(add->isEnabled());
+    QVERIFY(QMetaObject::invokeMethod(add, "click"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QTRY_COMPARE(window->property("flashText").toString(), QStringLiteral("Network drive changed."));
+    {
+        QFile edit(fake + QStringLiteral("/edit.json"));
+        QVERIFY(edit.open(QIODevice::ReadOnly));
+        const QJsonObject edited = QJsonDocument::fromJson(edit.readAll()).object();
+        QCOMPARE(edited.value("password").toString(), QString());
+        QCOMPARE(edited.value("drive").toObject().value("name").toString(), QStringLiteral("Holiday Photos"));
+        QCOMPARE(edited.value("drive").toObject().value("path").toString(), QStringLiteral("Family Photos"));
+        QFile log(fake + QStringLiteral("/calls.log"));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QVERIFY(log.readAll().contains("edit photos --json"));
+    }
+
     rowMenu->setProperty("rowLocation", mountPoint);
     rowMenu->setProperty("rowSection", QStringLiteral("Bookmarks"));
     rowMenu->setProperty("crowRowName", QStringLiteral("Photos"));

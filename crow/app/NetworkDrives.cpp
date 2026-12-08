@@ -131,16 +131,14 @@ void NetworkDrives::findShares(const QString &server, const QString &user, const
     });
 }
 
-void NetworkDrives::add(const QVariantMap &drive, const QString &password)
+void NetworkDrives::runJob(const QString &action, const QStringList &args, const QByteArray &input)
 {
     if (m_job)
         return;
-    const QJsonObject request { { QStringLiteral("drive"), QJsonObject::fromVariantMap(drive) },
-                                { QStringLiteral("password"), password } };
-    m_job = start({ QStringLiteral("add"), QStringLiteral("--json") }, QJsonDocument(request).toJson(QJsonDocument::Compact));
+    m_job = start(args, input);
     QProcess *p = m_job;
     Q_EMIT busyChanged();
-    const auto done = [this, p] {
+    const auto done = [this, p, action] {
         if (m_job != p)
             return;
         const QJsonObject answer = lastJsonLine(p);
@@ -148,7 +146,7 @@ void NetworkDrives::add(const QVariantMap &drive, const QString &password)
         m_job = nullptr;
         p->deleteLater();
         Q_EMIT busyChanged();
-        Q_EMIT finished(QStringLiteral("add"), ok, ok ? QString() : errorOf(p, answer),
+        Q_EMIT finished(action, ok, ok ? QString() : errorOf(p, answer),
                         answer.value(QLatin1String("mountPoint")).toString(), answer.value(QLatin1String("cancelled")).toBool());
         refresh();
     };
@@ -159,30 +157,27 @@ void NetworkDrives::add(const QVariantMap &drive, const QString &password)
     });
 }
 
+void NetworkDrives::add(const QVariantMap &drive, const QString &password)
+{
+    const QJsonObject request { { QStringLiteral("drive"), QJsonObject::fromVariantMap(drive) },
+                                { QStringLiteral("password"), password } };
+    runJob(QStringLiteral("add"), { QStringLiteral("add"), QStringLiteral("--json") },
+           QJsonDocument(request).toJson(QJsonDocument::Compact));
+}
+
+void NetworkDrives::edit(const QString &id, const QVariantMap &drive, const QString &password)
+{
+    if (id.isEmpty())
+        return;
+    const QJsonObject request { { QStringLiteral("drive"), QJsonObject::fromVariantMap(drive) },
+                                { QStringLiteral("password"), password } };
+    runJob(QStringLiteral("edit"), { QStringLiteral("edit"), id, QStringLiteral("--json") },
+           QJsonDocument(request).toJson(QJsonDocument::Compact));
+}
+
 void NetworkDrives::remove(const QString &id)
 {
-    if (m_job)
-        return;
-    m_job = start({ QStringLiteral("remove"), id, QStringLiteral("--json") }, {});
-    QProcess *p = m_job;
-    Q_EMIT busyChanged();
-    const auto done = [this, p] {
-        if (m_job != p)
-            return;
-        const QJsonObject answer = lastJsonLine(p);
-        const bool ok = answer.value(QLatin1String("ok")).toBool();
-        m_job = nullptr;
-        p->deleteLater();
-        Q_EMIT busyChanged();
-        Q_EMIT finished(QStringLiteral("remove"), ok, ok ? QString() : errorOf(p, answer),
-                        answer.value(QLatin1String("mountPoint")).toString(), answer.value(QLatin1String("cancelled")).toBool());
-        refresh();
-    };
-    connect(p, &QProcess::finished, this, done);
-    connect(p, &QProcess::errorOccurred, this, [done](QProcess::ProcessError e) {
-        if (e == QProcess::FailedToStart)
-            done();
-    });
+    runJob(QStringLiteral("remove"), { QStringLiteral("remove"), id, QStringLiteral("--json") }, {});
 }
 
 } // namespace crow

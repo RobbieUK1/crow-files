@@ -10,6 +10,7 @@
 // and checks what may go into that text: no I/O, so the root helper
 // (helper.cpp), the owner's command (main.cpp) and the tests share it.
 
+#include <QJsonObject>
 #include <QList>
 #include <QString>
 
@@ -35,6 +36,12 @@ struct Drive
     int port = 0;          // SFTP, optional
     QString identityFile;  // SFTP: the owner's private key (~/.ssh/…)
 };
+
+// A drive as JSON ({kind, name, server, path, user, domain, port,
+// identityFile}; the id when it has one) and back. *ok is false for an
+// unknown kind.
+QJsonObject toJson(const Drive &drive);
+Drive driveFromJson(const QJsonObject &json, bool *ok);
 
 // Checks everything that goes into fstab and the sign-in files. Returns ""
 // when fine, or what's wrong in plain words.
@@ -70,6 +77,11 @@ QString smbCredentials(const Drive &drive, const QString &password);
 // The davfs2 secrets block for one drive.
 QString davfsSecretsBlock(const Drive &drive, const QString &mountPoint, const QString &password);
 
+// The password kept in an SMB credentials file, and in a drive's davfs2
+// secrets block ("" when there's none).
+QString smbPassword(const QString &credentials);
+QString davfsPassword(const QString &secrets, const QString &id);
+
 // The managed drives in an fstab (or secrets) text.
 struct Listed
 {
@@ -78,6 +90,8 @@ struct Listed
     Kind kind = Kind::Smb;
     QString source;      // unescaped
     QString mountPoint;  // unescaped
+    Drive drive;         // what the block says, to edit it (no password;
+                         // user and domain only in blocks that note them)
 };
 QList<Listed> listDrives(const QString &fstab);
 

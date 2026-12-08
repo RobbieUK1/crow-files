@@ -3,6 +3,8 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include <algorithm>
+
 namespace crow::netdrive {
 
 namespace {
@@ -11,6 +13,8 @@ const QString kBeginPrefix = QStringLiteral("# >>> crow-files network drive ");
 const QString kEndPrefix = QStringLiteral("# <<< crow-files network drive ");
 const QString kNameComment = QStringLiteral("# name: ");
 const QString kKindComment = QStringLiteral("# kind: ");
+const QString kUserComment = QStringLiteral("# user: ");
+const QString kDomainComment = QStringLiteral("# domain: ");
 
 bool hasControl(const QString &text)
 {
@@ -40,7 +44,128 @@ QString quoteSecret(const QString &text)
     return QLatin1Char('"') + out + QLatin1Char('"');
 }
 
+// Splits a davfs2 secrets line: words apart by spaces, "quoted" ones with
+// \\ and \" inside.
+QStringList secretWords(const QString &line)
+{
+    QStringList words;
+    QString word;
+    bool quoted = false, any = false;
+    for (qsizetype i = 0; i < line.size(); ++i) {
+        const QChar c = line.at(i);
+        if (quoted) {
+            if (c == QLatin1Char('\\') && i + 1 < line.size())
+                word += line.at(++i);
+            else if (c == QLatin1Char('"'))
+                quoted = false;
+            else
+                word += c;
+        } else if (c == QLatin1Char('"')) {
+            quoted = any = true;
+        } else if (c.isSpace()) {
+            if (any)
+                words << word;
+            word.clear();
+            any = false;
+        } else {
+            word += c;
+            any = true;
+        }
+    }
+    if (any)
+        words << word;
+    return words;
+}
+
+// The details of a managed block's fstab line, for editing.
+void readDetails(Drive *d, const QString &source, const QString &options)
+{
+    switch (d->kind) {
+    case Kind::Smb:
+        if (source.startsWith(QLatin1String("//"))) {
+            d->server = source.mid(2).section(QLatin1Char('/'), 0, 0);
+            d->path = source.mid(2).section(QLatin1Char('/'), 1);
+        }
+        break;
+    case Kind::Nfs:
+        if (const qsizetype at = source.indexOf(QLatin1String(":/")); at > 0) {
+            d->server = source.left(at);
+            d->path = source.mid(at + 1);
+        }
+        break;
+    case Kind::Sftp: {
+        const qsizetype atSign = source.indexOf(QLatin1Char('@'));
+        d->user = source.left(std::max<qsizetype>(atSign, 0));
+        const QString rest = source.mid(atSign + 1);
+        const qsizetype colon = rest.startsWith(QLatin1Char('[')) ? rest.indexOf(QLatin1String("]:")) + 1 : rest.indexOf(QLatin1Char(':'));
+        d->server = colon > 0 ? rest.left(colon) : rest;
+        d->path = colon > 0 ? rest.mid(colon + 1) : QString();
+        for (const QString &option : options.split(QLatin1Char(','))) {
+            if (option.startsWith(QLatin1String("IdentityFile=")))
+                d->identityFile = option.mid(13);
+            else if (option.startsWith(QLatin1String("port=")))
+                d->port = option.mid(5).toInt();
+        }
+        break;
+    }
+    case Kind::WebDav:
+        d->server = source;
+        break;
+    }
+}
+
 } // namespace
+
+QJsonObject toJson(const Drive &d)
+{
+    QJsonObject o { { QStringLiteral("kind"), kindName(d.kind) }, { QStringLiteral("name"), d.name },
+                    { QStringLiteral("server"), d.server }, { QStringLiteral("path"), d.path },
+                    { QStringLiteral("user"), d.user }, { QStringLiteral("domain"), d.domain },
+                    { QStringLiteral("port"), d.port }, { QStringLiteral("identityFile"), d.identityFile } };
+    if (!d.id.isEmpty())
+        o.insert(QStringLiteral("id"), d.id);
+    return o;
+}
+
+Drive driveFromJson(const QJsonObject &in, bool *ok)
+{
+    Drive d;
+    *ok = kindFromName(in.value(QLatin1String("kind")).toString(), &d.kind);
+    d.id = in.value(QLatin1String("id")).toString();
+    d.name = in.value(QLatin1String("name")).toString().trimmed();
+    d.server = in.value(QLatin1String("server")).toString().trimmed();
+    d.path = in.value(QLatin1String("path")).toString();
+    d.user = in.value(QLatin1String("user")).toString().trimmed();
+    d.domain = in.value(QLatin1String("domain")).toString().trimmed();
+    d.port = in.value(QLatin1String("port")).toInt();
+    d.identityFile = in.value(QLatin1String("identityFile")).toString();
+    return d;
+}
+
+QString smbPassword(const QString &credentials)
+{
+    for (const QString &line : credentials.split(QLatin1Char('\n')))
+        if (line.startsWith(QLatin1String("password=")))
+            return line.mid(9);
+    return {};
+}
+
+QString davfsPassword(const QString &secrets, const QString &id)
+{
+    bool inside = false;
+    for (const QString &raw : secrets.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line == blockBegin(id)) {
+            inside = true;
+        } else if (inside && line == blockEnd(id)) {
+            return {};
+        } else if (inside && !line.isEmpty() && !line.startsWith(QLatin1Char('#'))) {
+            const QStringList words = secretWords(line);
+            return words.size() >= 3 ? words.at(2) : QString();
+        }
+    }
+    return {};
+}
 
 QString kindName(Kind kind)
 {
@@ -270,6 +395,8 @@ QString fstabBlock(const Drive &d, const QString &mountPoint, const Owner &owner
     return blockBegin(d.id) + QStringLiteral(" (added in Crow Files; remove it there)\n")
            + kNameComment + d.name + QLatin1Char('\n')
            + kKindComment + kindName(d.kind) + QLatin1Char('\n')
+           + (d.kind == Kind::Smb || d.kind == Kind::WebDav ? kUserComment + d.user + QLatin1Char('\n') : QString())
+           + (d.domain.isEmpty() ? QString() : kDomainComment + d.domain + QLatin1Char('\n'))
            + fstabLine(d, mountPoint, owner, credentialsFile) + QLatin1Char('\n')
            + blockEnd(d.id) + QLatin1Char('\n');
 }
@@ -293,14 +420,20 @@ QList<Listed> listDrives(const QString &fstab)
 {
     QList<Listed> out;
     Listed current;
+    QString options;
     bool inside = false;
     for (const QString &raw : fstab.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
         if (line.startsWith(kBeginPrefix)) {
             current = Listed();
+            options.clear();
             current.id = line.mid(kBeginPrefix.size()).section(QLatin1Char(' '), 0, 0);
             inside = true;
         } else if (inside && line.startsWith(kEndPrefix)) {
+            current.drive.id = current.id;
+            current.drive.name = current.name;
+            current.drive.kind = current.kind;
+            readDetails(&current.drive, current.source, options);
             if (!current.mountPoint.isEmpty())
                 out << current;
             inside = false;
@@ -308,11 +441,16 @@ QList<Listed> listDrives(const QString &fstab)
             current.name = line.mid(kNameComment.size());
         } else if (inside && line.startsWith(kKindComment)) {
             kindFromName(line.mid(kKindComment.size()), &current.kind);
+        } else if (inside && line.startsWith(kUserComment)) {
+            current.drive.user = line.mid(kUserComment.size());
+        } else if (inside && line.startsWith(kDomainComment)) {
+            current.drive.domain = line.mid(kDomainComment.size());
         } else if (inside && !line.isEmpty() && !line.startsWith(QLatin1Char('#'))) {
             const QStringList fields = line.split(QRegularExpression(QStringLiteral("\\s+")));
             if (fields.size() >= 3) {
                 current.source = fstabUnescape(fields.at(0));
                 current.mountPoint = fstabUnescape(fields.at(1));
+                options = fields.value(3);
             }
         }
     }

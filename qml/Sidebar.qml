@@ -28,6 +28,7 @@ Rectangle {
     // The window owns the confirm dialog; emptying is never one click.
     signal emptyTrashRequested()
     signal crowRemoveNetworkDriveRequested(string id, string name) // crow-files: phase 8
+    signal crowEditNetworkDriveRequested(string id) // crow-files: phase 8
     // crow-files: one of the owner's menus.toml commands chosen in the row menu
     signal crowCommandRequested(var entry, var context)
     // crow-files: a saved search from sidebar.toml was clicked:
@@ -849,6 +850,15 @@ Rectangle {
             visible: rowMenu.rowLocation === "network:///" && drives !== null && drives.available && !root.picker
             height: visible ? implicitHeight : 0
             onTriggered: drives.requestAdd()
+        }
+        MenuItem {
+            readonly property QtObject drives: Platform.crowControl ? Platform.crowControl.networkDrives : null
+            readonly property string driveId: drives && rowMenu.rowLocation !== "" ? drives.driveAt(rowMenu.rowLocation) : ""
+            objectName: "crowEditNetworkDrive"
+            text: qsTr("Change Network Drive…")
+            visible: driveId !== "" && !root.picker
+            height: visible ? implicitHeight : 0
+            onTriggered: root.crowEditNetworkDriveRequested(driveId)
         }
         MenuItem {
             readonly property QtObject drives: Platform.crowControl ? Platform.crowControl.networkDrives : null

@@ -14,8 +14,11 @@ shares)
 add)
     cat > "$d/request.json"
     mkdir -p "$mp"
-    printf '{"drives":[{"id":"photos","name":"Photos","kind":"smb","source":"//nas.local/Family Photos","mountPoint":"%s","connected":true}],"others":[],"keys":[]}\n' "$mp" > "$list"
+    printf '{"drives":[{"id":"photos","name":"Photos","kind":"smb","source":"//nas.local/Family Photos","mountPoint":"%s","connected":true,"drive":{"kind":"smb","name":"Photos","server":"nas.local","path":"Family Photos","user":"robin","domain":"","port":0,"identityFile":""}}],"others":[],"keys":[]}\n' "$mp" > "$list"
     printf '{"ok":true,"id":"photos","name":"Photos","mountPoint":"%s"}\n' "$mp" ;;
+edit)
+    cat > "$d/edit.json"
+    printf '{"ok":true,"id":"%s","name":"Changed","mountPoint":"%s"}\n' "$2" "$mp" ;;
 remove)
     rm -f "$list"
     printf '{"ok":true,"id":"%s","mountPoint":"%s"}\n' "$2" "$mp" ;;
