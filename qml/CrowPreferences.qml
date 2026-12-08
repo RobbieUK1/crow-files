@@ -19,6 +19,10 @@ Column {
     readonly property QtObject control: Platform.crowControl
     readonly property int controlWidth: Sizes.px(190)
     property string watchProblem: ""
+    readonly property QtObject drives: control ? control.networkDrives : null
+    property string armedDrive: ""   // the drive whose Remove was clicked once
+    property string driveProblem: ""
+    onVisibleChanged: { armedDrive = ""; if (visible && drives) drives.refresh(); }
 
     // Status while Preferences is open; the service is asked, never waited on.
     Timer {
@@ -416,6 +420,66 @@ Column {
         color: Colors.error
         text: root.control && root.control.problem !== "" && root.control.problem !== root.watchProblem
               ? root.control.problem : ""
+    }
+
+    // ---- network drives (phase 8) -------------------------------------------------
+
+    Title {
+        visible: root.drives !== null && root.drives.available
+        text: qsTr("Network Drives")
+    }
+
+    CrowRow {
+        visible: root.drives !== null && root.drives.available
+        label: qsTr("Add Network Drive")
+        note: qsTr("SMB, NFS, SFTP or WebDAV, kept for good: it connects by itself after a restart.")
+        Button {
+            objectName: "crowAddNetworkDrive"
+            text: qsTr("Add…")
+            onClicked: root.editorRequested("network-drive")
+        }
+    }
+
+    Repeater {
+        model: root.drives && root.drives.available ? root.drives.drives : []
+        delegate: CrowRow {
+            required property var modelData
+            objectName: "crowNetworkDriveRow"
+            label: modelData.name + (modelData.connected ? "" : qsTr(" (not connected now)"))
+            note: modelData.source + "  →  " + modelData.mountPoint
+            Button {
+                objectName: "crowRemoveNetworkDriveButton"
+                // Two clicks: the first asks, the second removes.
+                text: root.armedDrive === modelData.id ? qsTr("Click Again to Remove") : qsTr("Remove…")
+                enabled: !root.drives.busy
+                onClicked: {
+                    if (root.armedDrive !== modelData.id) {
+                        root.armedDrive = modelData.id;
+                        return;
+                    }
+                    root.armedDrive = "";
+                    root.driveProblem = "";
+                    root.drives.remove(modelData.id);
+                }
+            }
+        }
+    }
+
+    Caption {
+        visible: root.drives !== null && root.drives.available && root.drives.others.length > 0
+        text: visible ? qsTr("Also in this computer's drive list, set up by hand (change those in /etc/fstab): %1")
+                            .arg(root.drives.others.map(o => o.mountPoint).join(", ")) : ""
+    }
+    Caption {
+        visible: text !== ""
+        color: root.drives && root.drives.busy ? Colors.textDim : Colors.error
+        text: root.drives && root.drives.busy ? qsTr("Working… (the admin password is asked for)") : root.driveProblem
+    }
+    Connections {
+        target: root.drives
+        function onFinished(action, ok, error, mountPoint, cancelled) {
+            root.driveProblem = ok || cancelled ? "" : error;
+        }
     }
 
     // ---- GitHub projects (phase 7) -------------------------------------------------

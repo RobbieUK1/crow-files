@@ -189,6 +189,8 @@ add_library(crow_app STATIC
     app/FolderPoller.cpp
     app/GithubFeature.cpp
     app/GithubFeature.h
+    app/NetworkDrives.cpp
+    app/NetworkDrives.h
     app/MenuLayout.cpp
     app/MenuLayout.h
     app/FolderPoller.h
@@ -241,7 +243,8 @@ if(TARGET tst_qmlviews)
     list(APPEND _omanta_test_targets tst_qmlviews)
     # crow-files: the GitHub download check runs the real crow-github with a stand-in gh.
     target_compile_definitions(tst_qmlviews PRIVATE CROW_FAKE_GH="${CMAKE_SOURCE_DIR}/tests/crow/fake-gh.sh"
-                                                    CROW_GITHUB_BIN="$<TARGET_FILE:crow-github>")
+                                                    CROW_GITHUB_BIN="$<TARGET_FILE:crow-github>"
+                                                    CROW_FAKE_NETDRIVE="${CMAKE_SOURCE_DIR}/tests/crow/fake-netdrive.sh")
     add_dependencies(tst_qmlviews crow-github)
 endif()
 if(EXISTS ${CMAKE_SOURCE_DIR}/tests AND OMANTA_BUILD_TESTS)

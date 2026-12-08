@@ -774,6 +774,11 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                     root.sidebarOverlayOpen = false;
                 }
                 onEmptyTrashRequested: emptyTrashConfirm.open()
+                onCrowRemoveNetworkDriveRequested: (id, name) => { // crow-files: phase 8
+                    removeDriveConfirm.driveId = id;
+                    removeDriveConfirm.message = qsTr("Remove the network drive “%1”?").arg(name);
+                    removeDriveConfirm.open();
+                }
                 onCrowCommandRequested: (entry, context) => root.crowRunCommand(entry, context) // crow-files
                 onCrowSearchRequested: search => { // crow-files
                     root.crowOpenSearch(search);
@@ -1668,9 +1673,57 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
             onTriggered: root.openSidebarEditor()
         }
 
+        // crow-files: permanent network drives (phase 8)
+        MenuItem {
+            text: qsTr("Add Network Drive…")
+            visible: Platform.crowControl !== null && Platform.crowControl.networkDrives.available
+            height: visible ? implicitHeight : 0
+            onTriggered: networkDriveDialog.ask()
+        }
+
         MenuItem {
             text: qsTr("About Files")
             onTriggered: aboutDialog.open()
+        }
+    }
+
+    // crow-files: Remove Network Drive (from the sidebar or Preferences).
+    ConfirmDialog {
+        id: removeDriveConfirm
+        objectName: "crowRemoveDriveConfirm"
+        property string driveId: ""
+        detail: qsTr("It's taken out of this computer's drive list and the sidebar. Nothing on the server is deleted. "
+                     + "Your admin password is asked for.")
+        confirmText: qsTr("Remove")
+        onClosed: root.returnFocusToView()
+        onConfirmed: {
+            // Not from inside it: the folder is about to go.
+            const drives = Platform.crowControl.networkDrives;
+            const id = driveId;
+            if (root.currentTab && drives.driveAt(root.currentTab.path) === id)
+                root.currentTab.navigate(Platform.homePath());
+            drives.remove(id);
+        }
+    }
+
+    // crow-files: Add Network Drive; the new drive opens once it's added.
+    CrowNetworkDriveDialog {
+        id: networkDriveDialog
+        onClosed: root.returnFocusToView()
+        onAdded: mountPoint => {
+            root.flash(qsTr("Network drive added."));
+            if (root.currentTab)
+                root.currentTab.navigate(mountPoint);
+        }
+    }
+    Connections {
+        target: Platform.crowControl ? Platform.crowControl.networkDrives : null
+        function onAddRequested() { if (root.active) networkDriveDialog.ask(); }
+        function onFinished(action, ok, error, mountPoint, cancelled) {
+            if (action === "remove" && ok)
+                root.flash(qsTr("Network drive removed."));
+            else if (action === "remove" && !cancelled)
+                root.flash(qsTr("Couldn't remove the network drive: %1").arg(error));
         }
     }
 
@@ -1698,7 +1751,9 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
         id: preferencesDialog
         onClosed: root.returnFocusToView()
         // crow-files: the editors' buttons in Preferences → Crow Files.
-        onCrowEditorRequested: which => Qt.callLater(which === "menus" ? root.openMenuEditor : root.openSidebarEditor)
+        onCrowEditorRequested: which => Qt.callLater(which === "menus" ? root.openMenuEditor
+                                                     : which === "network-drive" ? networkDriveDialog.ask
+                                                     : root.openSidebarEditor)
     }
 
     ShortcutsDialog {

@@ -57,6 +57,28 @@ credit for it belongs to its author. Crow Files adds the features below.
 - **Fast moves on a NAS:** a move within a share is one quick rename on the
   NAS, and the result shows at once.
 
+### Network drives
+
+- **Add Network Drive…** (main menu, the Network view, or Preferences): SMB
+  (Windows and most NAS boxes), NFS, SFTP (SSH) or WebDAV (Nextcloud and
+  similar). **Find Shares** lists what an SMB server offers.
+- **Permanent:** the drive goes into the computer's own drive list
+  (`/etc/fstab`), so it's there after every restart, connects by itself when
+  opened, and other programs (Plex, say) see it too. It appears in the
+  sidebar under the name you gave it.
+- **Checked before anything changes:** the user name and password are tried
+  first; then the admin password is asked for once; a drive that doesn't
+  connect is taken out again, so nothing half-made is left behind.
+- **Tidy and reversible:** Crow Files only touches its own clearly marked
+  lines in `/etc/fstab` (a copy is kept as `/etc/fstab.crow-files.bak`);
+  passwords go in files only the system can read. Drives you set up by hand
+  are listed in Preferences but never changed. Remove a drive with a
+  right-click on it in the sidebar, or in Preferences; nothing on the server
+  is deleted.
+- **Missing tools are installed when first needed** (`nfs-utils`, `sshfs`,
+  `davfs2`). SFTP signs in with your SSH key, never a stored password.
+- From a terminal: `crow-netdrive list`, `crow-netdrive remove ID`.
+
 ### Size and look
 
 - **One zoom for everything** (Ctrl + / Ctrl − / Ctrl 0, or Ctrl + scroll):

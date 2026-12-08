@@ -831,5 +831,13 @@ FocusScope {
             color: Colors.textDim
             font.pixelSize: Sizes.text(13)
         }
+
+        // crow-files: permanent network drives (phase 8)
+        Button {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: Platform.crowControl !== null && Platform.crowControl.networkDrives.available
+            text: qsTr("Add Network Drive…")
+            onClicked: Platform.crowControl.networkDrives.requestAdd()
+        }
     }
 }

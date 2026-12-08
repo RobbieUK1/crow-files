@@ -16,6 +16,9 @@
 
 #include <QFont> // crow-files
 #include <QQmlEngine> // crow-files
+#include <QJsonDocument> // crow-files
+#include <QJsonObject> // crow-files
+#include <QUrl> // crow-files
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -113,6 +116,7 @@ private Q_SLOTS:
     void crowSidebarFollowsSidebarToml(); // crow-files
     void crowSidebarEditorDoneWhen(); // crow-files
     void crowPreferencesSection(); // crow-files
+    void crowNetworkDriveAddAndRemove(); // crow-files
     void crowGridBandSelectsTheRowsUnderIt(); // crow-files
     void thumbnailsFollowInPlaceEdits();
     void dragPreviewSurvivesItsOwner();
@@ -145,6 +149,10 @@ void TestQmlViews::initTestCase()
     // Every window offers the Omarchy Toggle-menu row on first launch; these
     // suites must never edit the real desktop's menu or bindings.
     qputenv("OMANTA_SWITCH", "/nonexistent/omanta-switch");
+    // crow-files: never the real crow-netdrive (it would read /etc/fstab).
+    static QTemporaryDir netdrive;
+    qputenv("FAKE_NETDRIVE_DIR", netdrive.path().toUtf8());
+    qputenv("CROW_NETDRIVE_BIN", CROW_FAKE_NETDRIVE);
     // Space must never reach the real Sushi from a test run.
     qputenv("OMANTA_PREVIEWER_SERVICE",
             QByteArray("org.omarchy.omanta.TestPreviewer") + QByteArray::number(QCoreApplication::applicationPid()));
@@ -3671,3 +3679,131 @@ void TestQmlViews::pickerBookmarksDoNotReorder()
 }
 
 #include "tst_qmlviews.moc"
+
+// crow-files: Add Network Drive from the main menu (phase 8): the shares
+// are found, the drive is added and opened, then removed from the sidebar
+// after a question. A stand-in crow-netdrive: never pkexec, never /etc.
+void TestQmlViews::crowNetworkDriveAddAndRemove()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError|ReferenceError"));
+    const QString fake = qEnvironmentVariable("FAKE_NETDRIVE_DIR");
+    QVERIFY(!fake.isEmpty());
+    QFile::remove(fake + QStringLiteral("/calls.log"));
+    QFile::remove(fake + QStringLiteral("/list.json"));
+    TempTree tree;
+    QTemporaryDir config;
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+    const QString mountPoint = fake + QStringLiteral("/mnt/photos");
+    // The real command writes the bookmark; the stand-in's is written here.
+    {
+        QFile f(config.filePath("OMANTA_BOOKMARKS_FILE"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QUrl::fromLocalFile(mountPoint).toEncoded() + " Photos\n");
+    }
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("dragcard", new DragCardProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto named = [window](const char *name) -> QObject * {
+        for (QObject *child : window->findChildren<QObject *>())
+            if (child->objectName() == QLatin1String(name))
+                return child;
+        return nullptr;
+    };
+    QObject *dialog = named("crowNetworkDriveDialog");
+    QVERIFY(dialog);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "ask"));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    auto *content = qobject_cast<QQuickItem *>(dialog->property("contentItem").value<QObject *>());
+    const auto field = [&](const char *name) {
+        return findItem(content, "objectName", QString::fromLatin1(name));
+    };
+    QQuickItem *add = findItem(qobject_cast<QQuickItem *>(dialog->property("footer").value<QObject *>()),
+                               "objectName", QStringLiteral("crowNetdriveAdd"));
+    QVERIFY(add);
+    QVERIFY(!add->isEnabled());
+
+    // The server, then Find Shares fills the share and the name.
+    field("crowNetdriveServer")->setProperty("text", QStringLiteral("nas.local"));
+    field("crowNetdriveUser")->setProperty("text", QStringLiteral("robin"));
+    field("crowNetdrivePassword")->setProperty("text", QStringLiteral("s3cret"));
+    QVERIFY(QMetaObject::invokeMethod(field("crowNetdriveFindShares"), "click"));
+    QTRY_COMPARE(field("crowNetdriveShare")->property("editText").toString(), QStringLiteral("Family Photos"));
+    QCOMPARE(field("crowNetdriveName")->property("text").toString(), QStringLiteral("Family Photos"));
+    QTRY_VERIFY(add->isEnabled());
+
+    // Add: the request carries the drive; the window opens its folder.
+    QVERIFY(QMetaObject::invokeMethod(add, "click"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QFile request(fake + QStringLiteral("/request.json"));
+    QVERIFY(request.open(QIODevice::ReadOnly));
+    const QJsonObject sent = QJsonDocument::fromJson(request.readAll()).object();
+    QCOMPARE(sent.value("password").toString(), QStringLiteral("s3cret"));
+    const QJsonObject drive = sent.value("drive").toObject();
+    QCOMPARE(drive.value("kind").toString(), QStringLiteral("smb"));
+    QCOMPARE(drive.value("server").toString(), QStringLiteral("nas.local"));
+    QCOMPARE(drive.value("path").toString(), QStringLiteral("Family Photos"));
+    QCOMPARE(drive.value("user").toString(), QStringLiteral("robin"));
+    auto *tab = window->property("currentTab").value<QObject *>();
+    QTRY_COMPARE(tab->property("path").toString(), mountPoint);
+    QTRY_COMPARE(window->property("flashText").toString(), QStringLiteral("Network drive added."));
+
+    // Remove from the sidebar's right-click menu, only after the question.
+    auto *drives = platform.property("crowControl").value<QObject *>()->property("networkDrives").value<QObject *>();
+    QTRY_VERIFY(([&] {
+        QString id;
+        QMetaObject::invokeMethod(drives, "driveAt", Q_RETURN_ARG(QString, id), Q_ARG(QString, mountPoint));
+        return id == QLatin1String("photos");
+    }()));
+    QObject *rowMenu = named("sidebarRowMenu");
+    QVERIFY(rowMenu);
+    rowMenu->setProperty("rowLocation", mountPoint);
+    rowMenu->setProperty("rowSection", QStringLiteral("Bookmarks"));
+    rowMenu->setProperty("crowRowName", QStringLiteral("Photos"));
+    QVERIFY(QMetaObject::invokeMethod(rowMenu, "popup"));
+    QTRY_VERIFY(rowMenu->property("opened").toBool());
+    QQuickItem *remove = nullptr;
+    for (int i = 0; i < rowMenu->property("count").toInt(); ++i) {
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(rowMenu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+        if (item && item->objectName() == QLatin1String("crowRemoveNetworkDrive"))
+            remove = item;
+    }
+    QVERIFY(remove);
+    QTRY_VERIFY(remove->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(remove, "click"));
+    QObject *confirm = named("crowRemoveDriveConfirm");
+    QTRY_VERIFY(confirm->property("opened").toBool());
+    QCOMPARE(confirm->property("message").toString(), QStringLiteral("Remove the network drive “Photos”?"));
+    {
+        QFile log(fake + QStringLiteral("/calls.log"));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QVERIFY(!log.readAll().contains("remove"));
+    }
+    QVERIFY(QMetaObject::invokeMethod(confirm, "confirmed"));
+    QTRY_COMPARE(window->property("flashText").toString(), QStringLiteral("Network drive removed."));
+    QFile log(fake + QStringLiteral("/calls.log"));
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    QVERIFY(log.readAll().contains("remove photos --json"));
+    QCOMPARE(tab->property("path").toString(), QDir::homePath()); // moved out of the folder first
+}

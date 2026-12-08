@@ -283,8 +283,17 @@ int list(bool json)
         others.append(QJsonObject { { QStringLiteral("name"), l.name }, { QStringLiteral("kind"), kindName(l.kind) },
                                     { QStringLiteral("source"), l.source }, { QStringLiteral("mountPoint"), l.mountPoint },
                                     { QStringLiteral("connected"), mounted.contains(l.mountPoint) } });
+    // SSH keys for SFTP: private keys in ~/.ssh with a .pub beside them.
+    QJsonArray keys;
+    const QDir ssh(QDir::homePath() + QStringLiteral("/.ssh"));
+    for (const QString &pub : ssh.entryList({ QStringLiteral("*.pub") }, QDir::Files, QDir::Name)) {
+        const QString key = ssh.filePath(pub.chopped(4));
+        if (QFileInfo(key).isFile())
+            keys.append(key);
+    }
     if (json) {
-        out() << QJsonDocument(QJsonObject { { QStringLiteral("drives"), drives }, { QStringLiteral("others"), others } })
+        out() << QJsonDocument(QJsonObject { { QStringLiteral("drives"), drives }, { QStringLiteral("others"), others },
+                                             { QStringLiteral("keys"), keys } })
                      .toJson(QJsonDocument::Compact)
               << "\n";
         return 0;

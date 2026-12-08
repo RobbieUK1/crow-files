@@ -120,6 +120,7 @@ set(OMANTA_QML_FILES
     qml/MenuEditorDialog.qml # crow-files: the menu editor
     qml/CrowSidebarEditor.qml # crow-files: the sidebar editor
     qml/CrowPreferences.qml # crow-files: Preferences → Crow Files
+    qml/CrowNetworkDriveDialog.qml # crow-files: Add Network Drive (phase 8)
 )
 
 qt_add_executable(omanta src/main.cpp ${OMANTA_SOURCES})

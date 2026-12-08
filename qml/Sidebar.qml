@@ -27,6 +27,7 @@ Rectangle {
     signal openInNewTabRequested(string location)
     // The window owns the confirm dialog; emptying is never one click.
     signal emptyTrashRequested()
+    signal crowRemoveNetworkDriveRequested(string id, string name) // crow-files: phase 8
     // crow-files: one of the owner's menus.toml commands chosen in the row menu
     signal crowCommandRequested(var entry, var context)
     // crow-files: a saved search from sidebar.toml was clicked:
@@ -509,6 +510,8 @@ Rectangle {
                             return;
                         rowMenu.rowLocation = row.location;
                         rowMenu.rowSection = row.section;
+                        rowMenu.crowRowName = row.name; // crow-files
+                        if (Platform.crowControl) Platform.crowControl.networkDrives.refresh(); // crow-files
                         rowMenu.popup();
                     } else if (mouse.button === Qt.MiddleButton) {
                         if (!root.picker && row.location !== "" && row.location !== "network:///")
@@ -800,6 +803,7 @@ Rectangle {
 
         property string rowLocation: ""
         property string rowSection: ""
+        property string crowRowName: "" // crow-files: for Remove Network Drive
         property var crowState: null
         property var crowLabels: ({})
         property var crowContext: ({})
@@ -836,6 +840,24 @@ Rectangle {
             visible: rowMenu.rowSection === "Bookmarks"
             height: visible ? implicitHeight : 0
             onTriggered: places.removeBookmark(rowMenu.rowLocation)
+        }
+
+        // crow-files: permanent network drives (phase 8)
+        MenuItem {
+            readonly property QtObject drives: Platform.crowControl ? Platform.crowControl.networkDrives : null
+            text: qsTr("Add Network Drive…")
+            visible: rowMenu.rowLocation === "network:///" && drives !== null && drives.available && !root.picker
+            height: visible ? implicitHeight : 0
+            onTriggered: drives.requestAdd()
+        }
+        MenuItem {
+            readonly property QtObject drives: Platform.crowControl ? Platform.crowControl.networkDrives : null
+            readonly property string driveId: drives && rowMenu.rowLocation !== "" ? drives.driveAt(rowMenu.rowLocation) : ""
+            objectName: "crowRemoveNetworkDrive"
+            text: qsTr("Remove Network Drive…")
+            visible: driveId !== "" && !root.picker
+            height: visible ? implicitHeight : 0
+            onTriggered: root.crowRemoveNetworkDriveRequested(driveId, rowMenu.crowRowName)
         }
 
         MenuItem {

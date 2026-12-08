@@ -268,6 +268,7 @@ omanta's sidebar has Places, Devices, Bookmarks and Network sections, with bookm
 - **Sidebar:** an added drive gets a bookmark with its name; network folders are already handled as NAS (status mark, no blocking).
 - **Tests** never touch `/etc` or real mounts: the helper, when *not* root, takes `CROW_NETDRIVE_ROOT` (a temp folder standing in for `/`) and stand-in `systemctl`, `pacman` and mount programs.
 - Steps: 1. the helper and `crow-netdrive` (add, remove, list, shares, checks), with tests; 2. the dialog, sidebar and Preferences; 3. the owner adds a drive. Done when the owner has added and removed a drive from Crow Files, and it came back after a restart.
+- *Progress (2026-12-08):* steps 1 and 2 done. The window runs `crow-netdrive` in its own process (`crow::NetworkDrives`); the dialog has a label beside every box, Find Shares for SMB, an SSH key list for SFTP, and a name filled in from the share or folder until typed in. Removing asks first (sidebar) or takes a second click (Preferences), and moves the tab out of the drive's folder first. Waiting on step 3.
 
 ## File chooser fixes (2026-12-08)
 

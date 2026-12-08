@@ -2,6 +2,7 @@
 
 #include "CrowPaths.h"
 #include "GithubFeature.h"
+#include "NetworkDrives.h"
 #include "LocationsConfig.h"
 
 #include <QDBusConnection>
@@ -229,6 +230,11 @@ CrowControl &CrowControl::instance()
 QObject *CrowControl::github() const
 {
     return &GithubFeature::instance();
+}
+
+QObject *CrowControl::networkDrives() const
+{
+    return &NetworkDrives::instance();
 }
 
 CrowControl::CrowControl(const QString &locationsPath, QObject *parent)
