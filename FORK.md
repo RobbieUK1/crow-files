@@ -121,6 +121,11 @@ separately and never conflict with upstream merges.
 | `tests/crow/tst_embeddedpreview.cpp` | Embedded previews, RAW-style files, cover art, and a partial-read check over crow-slowfs |
 | `tests/crow/tst_thumbd.cpp` | Service end to end on generated pictures, including over crow-slowfs and a fake NAS that freezes or disconnects |
 | `tests/crow/tst_thumbd_cli.sh` | The real `crow-thumbd` process on a private D-Bus session |
+| `crow/netdrive/NetDrives.*` | Network drives (phase 8): checks, fstab lines and Crow Files' marked blocks in `/etc/fstab` and `/etc/davfs2/secrets`, read back and taken out; no I/O |
+| `crow/netdrive/helper.cpp` | `crow-netdrive-helper` (`/usr/lib/crow-files/`): the only part run as root, through pkexec; one JSON request; writes its own blocks, sign-in file and folder, installs the package a kind needs, connects first and takes it all out again if that fails |
+| `crow/netdrive/main.cpp` | `crow-netdrive`: `list`, `shares`, `add`, `remove`; checks the sign-in as the owner before asking for the admin password; the sidebar bookmark |
+| `crow/packaging/io.github.robbieuk1.crow-files.netdrive.policy` | The polkit action for the helper (admin password, kept a few minutes) |
+| `tests/crow/tst_netdrive.cpp` | Network drives against a temp folder standing in for `/`, with stand-in systemctl, pacman, smbclient and pkexec (never the real `/etc`, never a real mount) |
 
 ## Converted to size tokens (phase 3)
 

@@ -28,6 +28,8 @@ const QByteArray kMountInfo =
     "925 22 0:52 / /run/user/1000/gvfs rw shared:7 - fuse.gvfsd-fuse gvfsd-fuse rw\n"
     "926 22 0:53 / /tmp/slow rw shared:8 - fuse.crow-slowfs crow-slowfs rw\n"
     "927 923 0:54 / /mnt/nas/usb rw shared:9 - ext4 /dev/sdb1 rw\n"
+    "928 22 0:55 / /mnt/network/cloud rw shared:10 - davfs https://cloud.example/remote.php/dav rw\n"
+    "929 22 0:56 / /mnt/network/box rw shared:11 - fuse.sshfs me@box.lan:/srv rw\n"
     "garbage line without enough fields\n";
 
 const QByteArray kRcloneConf =
@@ -108,7 +110,7 @@ private Q_SLOTS:
     void parsesMountInfo()
     {
         const auto mounts = LocationDetector::parseMountInfo(kMountInfo);
-        QCOMPARE(mounts.size(), 12); // the garbage line is skipped
+        QCOMPARE(mounts.size(), 14); // the garbage line is skipped
         QCOMPARE(mounts.at(2).fsType, QStringLiteral("fuse.rclone"));
         QCOMPARE(mounts.at(2).source, QStringLiteral("gdrive:"));
         QCOMPARE(mounts.at(3).mountPoint, QStringLiteral("/home/me/Drive Photos"));
@@ -143,6 +145,8 @@ private Q_SLOTS:
         QTest::newRow("cifs") << "/mnt/nas/2024/a.jpg" << int(LocationKind::Nas) << "ugreen.local";
         QTest::newRow("local disk inside nas mount") << "/mnt/nas/usb/a" << int(LocationKind::Local) << "";
         QTest::newRow("nfs") << "/mnt/nfs/film.mkv" << int(LocationKind::Nas) << "ugreen.local";
+        QTest::newRow("webdav") << "/mnt/network/cloud/a.txt" << int(LocationKind::Nas) << "cloud.example";
+        QTest::newRow("sftp") << "/mnt/network/box/a.txt" << int(LocationKind::Nas) << "box.lan";
         QTest::newRow("gvfs smb") << "/run/user/1000/gvfs/smb-share:server=ugreen.local,share=photos/a.jpg"
                                   << int(LocationKind::Nas) << "ugreen.local";
         QTest::newRow("gvfs mtp") << "/run/user/1000/gvfs/mtp:host=Phone/DCIM" << int(LocationKind::Local) << "Phone";

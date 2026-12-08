@@ -327,13 +327,16 @@ LocationInfo LocationDetector::classify(const QString &pathOrUri) const
 
         if (fs == QLatin1String("cifs") || fs == QLatin1String("smb3")
             || fs == QLatin1String("smbfs") || fs.startsWith(QLatin1String("nfs"))
-            || fs == QLatin1String("fuse.sshfs") || fs == QLatin1String("9p")) {
+            || fs == QLatin1String("fuse.sshfs") || fs == QLatin1String("9p")
+            || fs == QLatin1String("davfs")) { // crow-files: WebDAV drives (phase 8)
             info.kind = LocationKind::Nas;
             QString server = mount.source;
             if (server.startsWith(QLatin1String("//")))
                 server = server.mid(2).section(QLatin1Char('/'), 0, 0);
+            else if (server.contains(QLatin1String("://")))
+                server = QUrl(server).host();
             else if (server.contains(QLatin1Char(':')))
-                server = server.section(QLatin1Char(':'), 0, 0);
+                server = server.section(QLatin1Char(':'), 0, 0).section(QLatin1Char('@'), -1);
             info.remote = server;
             info.description = QStringLiteral("Network share (%1) on %2").arg(fs, server);
             return info;

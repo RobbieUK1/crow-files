@@ -28,7 +28,13 @@ optdepends=('gvfs-smb: browse smb:// shares'
             'ffmpegthumbnailer: video thumbnails'
             'localsearch: full-text search'
             'sushi: Space previews'
-            'github-cli: GitHub projects in folders (crow-github)')
+            'github-cli: GitHub projects in folders (crow-github)'
+            'polkit: adding network drives (asks for the admin password)'
+            'cifs-utils: SMB network drives'
+            'smbclient: finding the shares on an SMB server'
+            'nfs-utils: NFS network drives (installed when first needed)'
+            'sshfs: SFTP network drives (installed when first needed)'
+            'davfs2: WebDAV network drives (installed when first needed)')
 makedepends=('cmake' 'ninja' 'git' 'tomlplusplus')
 source=()
 sha256sums=()

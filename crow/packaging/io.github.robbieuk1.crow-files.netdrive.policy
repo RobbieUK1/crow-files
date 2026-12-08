@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Crow Files: adding and removing permanent network drives. crow-netdrive runs
+  the helper through pkexec, which asks for an administrator password (kept
+  for a few minutes, so adding two drives asks once).
+-->
+<policyconfig>
+  <vendor>Crow Files</vendor>
+  <vendor_url>https://github.com/RobbieUK1/crow-files</vendor_url>
+  <action id="io.github.robbieuk1.crow-files.netdrive">
+    <description>Add or remove a network drive</description>
+    <message>Crow Files needs your password to add or remove a network drive (it changes /etc/fstab)</message>
+    <icon_name>network-server</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/crow-files/crow-netdrive-helper</annotate>
+  </action>
+</policyconfig>

@@ -96,6 +96,19 @@ install(TARGETS crow-github RUNTIME DESTINATION bin)
 configure_file(packaging/crow-github.service.in crow-github.service @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/crow-github.service DESTINATION lib/systemd/user)
 
+# crow-netdrive: permanent network drives in /etc/fstab (phase 8). The helper
+# is the only part that runs as root (through pkexec, with its polkit action).
+add_library(crow_netdrive_core STATIC netdrive/NetDrives.cpp netdrive/NetDrives.h)
+target_include_directories(crow_netdrive_core PUBLIC netdrive)
+target_link_libraries(crow_netdrive_core PUBLIC Qt6::Core)
+qt_add_executable(crow-netdrive netdrive/main.cpp)
+target_link_libraries(crow-netdrive PRIVATE crow_netdrive_core)
+install(TARGETS crow-netdrive RUNTIME DESTINATION bin)
+qt_add_executable(crow-netdrive-helper netdrive/helper.cpp)
+target_link_libraries(crow-netdrive-helper PRIVATE crow_netdrive_core)
+install(TARGETS crow-netdrive-helper RUNTIME DESTINATION lib/crow-files)
+install(FILES packaging/io.github.robbieuk1.crow-files.netdrive.policy DESTINATION share/polkit-1/actions)
+
 # Test tool only: never installed.
 if(FUSE3_FOUND)
     add_executable(crow-slowfs tools/crow-slowfs.cpp)
@@ -126,6 +139,13 @@ if(OMANTA_BUILD_TESTS)
     target_link_libraries(tst_github PRIVATE crow_github_core)
     set_target_properties(tst_github PROPERTIES AUTOMOC ON)
     target_compile_definitions(tst_github PRIVATE CROW_FAKE_GH="${CMAKE_SOURCE_DIR}/tests/crow/fake-gh.sh")
+    crow_test(tst_netdrive)
+    target_link_libraries(tst_netdrive PRIVATE crow_netdrive_core)
+    set_target_properties(tst_netdrive PROPERTIES AUTOMOC ON)
+    add_dependencies(tst_netdrive crow-netdrive crow-netdrive-helper)
+    target_compile_definitions(tst_netdrive PRIVATE
+        CROW_NETDRIVE_BIN="$<TARGET_FILE:crow-netdrive>"
+        CROW_NETDRIVE_HELPER_BIN="$<TARGET_FILE:crow-netdrive-helper>")
     crow_test(tst_thumbd)
     target_link_libraries(tst_thumbd PRIVATE crow_thumbd_core)
     find_program(DBUS_RUN_SESSION dbus-run-session)
