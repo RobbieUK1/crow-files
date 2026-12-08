@@ -331,6 +331,41 @@ private Q_SLOTS:
         QVERIFY(!reread.entries.at(2).subfolders);
     }
 
+    // A separator line: written and read back, laid out where it's pinned,
+    // and shown by the model as a line (no name, no folder).
+    void separators()
+    {
+        QVERIFY(parseError("[[entry]]\nseparator = true\npath = \"~/x\"\n").contains("one of"));
+        QVERIFY(parseError("[[entry]]\nseparator = \"yes\"\n").contains("true or false"));
+        FakePlaces places;
+        const QString path = freshPath();
+        write(path, "[[entry]]\nmatch = \"home\"\npinned = true\n"
+                    "[[entry]]\nseparator = true\npinned = true\n"
+                    "[[entry]]\nseparator = true\nsection = \"bookmarks\"\n");
+        SidebarLayout layout(path, path + ".folded");
+        QVERIFY2(layout.problem().isEmpty(), qPrintable(layout.problem()));
+        SidebarModel model(&places, &layout);
+        QStringList seen = rows(&model);
+        QCOMPARE(seen.mid(0, 3), (QStringList { "places:Home", "places:", "places:Recent" }));
+        // Unpinned: after the bookmarks, before the devices.
+        QCOMPARE(seen.at(seen.indexOf("devices:32 GB Volume") - 1), QStringLiteral("bookmarks:"));
+        const int separator = model.roleNames().key("separator");
+        QVERIFY(model.index(1, 0).data(separator).toBool());
+        QVERIFY(!model.index(0, 0).data(separator).toBool());
+        QCOMPARE(model.index(1, 0).data(model.roleNames().key("location")).toString(), QString());
+
+        // Round trip through the editor's maps and the written file.
+        const SidebarConfig back = SidebarConfig::fromMap(layout.draft());
+        QVERIFY(back.render().contains("separator = true\npinned = true\n"));
+        SidebarConfig reread;
+        QString error;
+        QVERIFY2(SidebarConfig::parse(back.render(), &reread, &error), qPrintable(error));
+        QCOMPARE(reread.toMap(), layout.draft());
+        // The editor sees it as one.
+        const QVariantList arranged = layout.arrange(layout.draft(), &model);
+        QCOMPARE(arranged.at(2).toMap().value("type").toString(), QStringLiteral("separator"));
+    }
+
     // What the editor lists: every section (hidden and empty ones too),
     // hidden entries, and entries that match nothing right now.
     void editorArrangement()

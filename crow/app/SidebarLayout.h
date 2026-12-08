@@ -38,6 +38,11 @@
 //   type = "pictures"         # omanta's search types
 //   changed = "week"          # today, yesterday, week, month, year
 //   subfolders = true         # look in folders inside it too (the default)
+//
+//   [[entry]]                 # ...or a separator line
+//   separator = true
+//   section = "places"
+//   pinned = true             # where it goes, like any entry
 
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
@@ -65,6 +70,7 @@ struct SidebarEntry
     QString match; // changes an existing entry
     QString path;  // or adds a folder
     QString search; // or a saved search in this folder
+    bool separator = false; // or a line between entries
     QString text;
     QString type = QStringLiteral("any");
     QString changed = QStringLiteral("any");
@@ -98,8 +104,8 @@ struct SidebarConfig
 
     // The editor (phase 5 step 3): the file as plain maps, and back.
     //   { headers, sections: [{id, name, hidden}], entries: [{match | path |
-    //     search, name, icon, section, hidden, pinned, text, type, changed,
-    //     subfolders}] }
+    //     search | separator, name, icon, section, hidden, pinned, text,
+    //     type, changed, subfolders}] }
     QVariantMap toMap() const;
     static SidebarConfig fromMap(const QVariantMap &map);
     QByteArray render() const; // the whole file, a short explanation on top
@@ -168,7 +174,7 @@ public:
     // The sidebar a draft makes over `model` (a SidebarModel's places), for
     // the editor: [{ kind: "section", id, title, name, builtin, hidden,
     // header }, { kind: "entry", entry (index in draft.entries, or -1),
-    // match, type: "place" | "folder" | "search", name, defaultName,
+    // match, type: "place" | "folder" | "search" | "separator", name, defaultName,
     // icon, iconSource, location, section, hidden, pinned, missing, search }].
     // Every section is listed, hidden and empty ones too.
     Q_INVOKABLE QVariantList arrange(const QVariantMap &draft, QObject *model) const;
@@ -208,6 +214,7 @@ public:
         FoldedRole,      // its section is folded away
         CustomRole,      // one of sidebar.toml's own folders
         SearchRole,      // a saved search: { folder, text, type, changed, subfolders }, else {}
+        SeparatorRole,   // a separator line, not a place
     };
 
     SidebarModel(QAbstractItemModel *source, SidebarLayout *layout);

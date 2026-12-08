@@ -8,9 +8,10 @@ import Omanta.Runtime
 // Edits ~/.config/crow-files/sidebar.toml through crow::SidebarLayout. The
 // draft is the file as plain maps; after every change the list is laid out
 // again by the same code the sidebar uses (SidebarLayout.arrange), so what
-// the list shows is what the sidebar will show. Moving an entry pins it and
-// the ones above it in its section, in the order shown. Nothing is written
-// until Save.
+// the list shows is what the sidebar will show. Any row can be dragged
+// anywhere: an entry goes into the section above where it's dropped (pinned
+// there, with the ones above it, in the order shown), a section heading takes
+// its whole section along. Nothing is written until Save.
 Dialog {
     id: root
     objectName: "sidebarEditor"
@@ -34,6 +35,11 @@ Dialog {
     property bool dirty: false
     property int selectedRow: -1
     property string message: ""
+    // While a row is dragged: which one, and the gap it would go into (a
+    // gap g is just above row g; rows.length is the very end).
+    property int dragFrom: -1
+    property int dropGap: -1
+    readonly property int rowHeight: Sizes.px(34)
 
     readonly property var typeValues: ["any", "pictures", "videos", "music", "documents", "pdf", "text",
                                        "spreadsheets", "presentations", "illustration", "folders"]
@@ -176,36 +182,124 @@ Dialog {
         touch(d);
     }
 
-    // Up or down within its section: it and everything above it there get
-    // pinned in the new order.
-    function moveEntry(row, delta) {
-        const list = sectionEntries(row.section);
-        let at = list.indexOf(row);
-        if (at < 0)
-            at = list.findIndex(r => r.entry === row.entry && r.match === row.match && r.name === row.name
-                                     && r.location === row.location);
-        const to = at + delta;
-        if (at < 0 || to < 0 || to >= list.length)
+    // Is `a` the same row as `b` (a copy of it counts)?
+    function sameRow(a, b) {
+        if (!a || !b || a.kind !== b.kind)
+            return false;
+        if (a.kind === "section")
+            return a.id === b.id;
+        return a.entry === b.entry && a.match === b.match && a.name === b.name && a.location === b.location
+               && a.type === b.type && a.section === b.section;
+    }
+    function rowIndex(row) {
+        return rows.findIndex(r => sameRow(r, row));
+    }
+
+    // The gap (0 … rows.length) nearest to y in the list's content.
+    function gapAt(y) {
+        return Math.max(0, Math.min(rows.length, Math.round(y / rowHeight)));
+    }
+
+    // Puts `row` (an entry) at `pos` among the entries of section `sectionId`:
+    // it and everything above it there get pinned in that order (and the
+    // ones already pinned below, or old pins would jump ahead).
+    function placeEntry(row, sectionId, pos) {
+        row = rows[rowIndex(row)];
+        if (!row)
             return;
-        const order = list.slice();
-        order.splice(to, 0, order.splice(at, 1)[0]);
+        const order = sectionEntries(sectionId).filter(r => r !== row);
+        pos = Math.max(0, Math.min(order.length, pos));
+        order.splice(pos, 0, row);
         const d = copy();
-        const pinned = [];
-        // Down to the moved one, and to the last one already pinned (they
-        // must all be re-pinned in this order, or old pins jump ahead).
-        let last = Math.max(at, to);
+        const moved = entryFor(d, row);
+        const e = d.entries[moved];
+        // Back in a place's own section, no need to say so in the file.
+        e.section = row.type === "place" && sectionId === row.defaultSection ? "" : sectionId;
+        let last = pos;
         for (let k = 0; k < order.length; ++k)
             if (order[k].pinned)
                 last = Math.max(last, k);
+        const pinned = [];
         for (let k = 0; k <= last; ++k) {
-            const i = entryFor(d, order[k]);
+            const i = order[k] === row ? moved : entryFor(d, order[k]);
             d.entries[i].pinned = true;
             pinned.push(d.entries[i]);
         }
         // Pinned entries keep the file's order: put these last, as shown.
-        d.entries = d.entries.filter(e => pinned.indexOf(e) < 0).concat(pinned);
+        d.entries = d.entries.filter(x => pinned.indexOf(x) < 0).concat(pinned);
         touch(d);
-        selectedRow = rows.findIndex(r => r.kind === "entry" && r.name === row.name && r.location === row.location);
+        const now = d.entries.indexOf(e);
+        selectedRow = rows.findIndex(r => r.kind === "entry" && r.entry === now);
+    }
+
+    // Row `from` dropped into gap `gap`.
+    function dropAt(from, gap) {
+        const row = rows[from];
+        if (!row || gap < 0 || gap === from || gap === from + 1)
+            return;
+        if (row.kind === "section") {
+            // Its whole section goes after the sections that start above the gap.
+            let before = 0;
+            for (let k = 0; k < gap; ++k)
+                if (rows[k].kind === "section" && k !== from)
+                    ++before;
+            const d = copy();
+            allSections(d);
+            const at = d.sections.findIndex(x => x.id === row.id);
+            const moved = d.sections.splice(at, 1)[0];
+            d.sections.splice(before, 0, moved);
+            touch(d);
+            selectedRow = rows.findIndex(r => r.kind === "section" && r.id === row.id);
+            return;
+        }
+        // An entry: into the section whose heading is the nearest above the gap.
+        let head = -1;
+        for (let k = Math.min(gap, rows.length) - 1; k >= 0; --k)
+            if (rows[k].kind === "section") {
+                head = k;
+                break;
+            }
+        if (head < 0)
+            head = rows.findIndex(r => r.kind === "section");
+        if (head < 0)
+            return;
+        let pos = 0;
+        for (let k = head + 1; k < gap && k < rows.length; ++k)
+            if (rows[k].kind === "entry" && k !== from)
+                ++pos;
+        placeEntry(row, rows[head].id, pos);
+    }
+
+    // One step up or down; past the end of its section it goes into the next.
+    function moveEntry(row, delta) {
+        const at = rowIndex(row);
+        if (at < 0)
+            return;
+        if (delta < 0 && at > 1)
+            dropAt(at, at - 1);
+        else if (delta > 0 && at + 1 < rows.length)
+            dropAt(at, at + 2);
+    }
+
+    // A new separator line under the chosen row (or at the top).
+    function addSeparator() {
+        const chosen = rows[selectedRow];
+        let sectionId = "", pos = 0;
+        if (chosen && chosen.kind === "entry") {
+            sectionId = chosen.section;
+            pos = sectionEntries(sectionId).findIndex(r => sameRow(r, chosen)) + 1;
+        } else {
+            const head = chosen || rows.find(r => r.kind === "section");
+            if (!head)
+                return;
+            sectionId = head.id;
+        }
+        const d = copy();
+        d.entries.push({ separator: true, name: "", icon: "", section: sectionId, hidden: false, pinned: false });
+        touch(d);
+        const added = rows.find(r => r.kind === "entry" && r.entry === d.entries.length - 1);
+        if (added)
+            placeEntry(added, sectionId, pos);
     }
 
     function moveSection(row, delta) {
@@ -295,7 +389,7 @@ Dialog {
             wrapMode: Text.Wrap
             color: Colors.textDim
             font.pixelSize: Sizes.text(12)
-            text: qsTr("Tick what shows. ▲ ▼ move a section, or an entry within its section (moving pins it there). Edit renames, changes the icon or moves an entry to another section; Reset puts it back.")
+            text: qsTr("Drag any row to where you want it: an entry goes under the heading above where you drop it, and a heading takes its whole section along. ▲ ▼ move one step. Tick what shows. Edit renames or changes the icon; Reset puts it back.")
         }
 
         Rectangle {
@@ -314,26 +408,85 @@ Dialog {
                 anchors.margins: Sizes.px(4)
                 model: root.rows.length
                 boundsBehavior: Flickable.StopAtBounds
+                interactive: root.dragFrom < 0
                 ScrollBar.vertical: ScrollBar {}
+
+                // Where the dragged row would go.
+                Rectangle {
+                    objectName: "sidebarEditorDropLine"
+                    visible: root.dragFrom >= 0 && root.dropGap >= 0
+                    z: 5
+                    x: Sizes.px(4)
+                    y: root.dropGap * root.rowHeight - height / 2
+                    width: rowList.width - Sizes.px(18)
+                    height: Sizes.px(3)
+                    radius: height / 2
+                    color: Colors.accent
+                }
 
                 delegate: Rectangle {
                     id: rowItem
                     required property int index
                     readonly property var row: root.rows[index] || ({})
                     readonly property bool isSection: row.kind === "section"
+                    readonly property bool isSeparator: row.type === "separator"
                     objectName: "sidebarEditorRow"
                     // For tests: what this row is.
                     readonly property string rowName: isSection ? (row.title || "") : (row.name || "")
                     width: rowList.width - Sizes.px(10)
-                    height: Sizes.px(34)
+                    height: root.rowHeight
                     radius: Sizes.px(4)
                     color: index === root.selectedRow ? Colors.selection
                          : rowHover.hovered ? Colors.hover : "transparent"
+                    opacity: root.dragFrom === index ? 0.5 : 1
 
                     HoverHandler { id: rowHover }
-                    TapHandler {
-                        onTapped: root.selectedRow = rowItem.index
-                        onDoubleTapped: rowItem.isSection ? sectionEditor.edit(rowItem.row) : entryEditor.edit(rowItem.row)
+                    // Click selects, double-click edits, press and move drags
+                    // the row (the buttons on it keep their own clicks).
+                    MouseArea {
+                        id: rowDrag
+                        objectName: "rowDrag"
+                        anchors.fill: parent
+                        preventStealing: true
+                        cursorShape: root.dragFrom >= 0 ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        property real startY: 0
+                        function place(mouse) {
+                            const inList = mapToItem(rowList, mouse.x, mouse.y);
+                            // Near an edge, the list scrolls along.
+                            if (inList.y < Sizes.px(24))
+                                rowList.contentY = Math.max(0, rowList.contentY - Sizes.px(12));
+                            else if (inList.y > rowList.height - Sizes.px(24))
+                                rowList.contentY = Math.min(Math.max(0, rowList.contentHeight - rowList.height),
+                                                            rowList.contentY + Sizes.px(12));
+                            root.dropGap = root.gapAt(mapToItem(rowList.contentItem, mouse.x, mouse.y).y);
+                        }
+                        onPressed: mouse => {
+                            startY = mouse.y;
+                            root.selectedRow = rowItem.index;
+                        }
+                        onPositionChanged: mouse => {
+                            if (root.dragFrom < 0 && Math.abs(mouse.y - startY) < Sizes.px(6))
+                                return;
+                            root.dragFrom = rowItem.index;
+                            place(mouse);
+                        }
+                        onReleased: {
+                            const from = root.dragFrom, gap = root.dropGap;
+                            root.dragFrom = -1;
+                            root.dropGap = -1;
+                            if (from >= 0)
+                                root.dropAt(from, gap);
+                        }
+                        onCanceled: {
+                            root.dragFrom = -1;
+                            root.dropGap = -1;
+                        }
+                        onDoubleClicked: {
+                            if (rowItem.isSection)
+                                sectionEditor.edit(rowItem.row);
+                            else if (!rowItem.isSeparator)
+                                entryEditor.edit(rowItem.row);
+                        }
                     }
 
                     RowLayout {
@@ -342,7 +495,14 @@ Dialog {
                         anchors.rightMargin: Sizes.px(4)
                         spacing: Sizes.px(6)
 
-                        Item { visible: !rowItem.isSection; Layout.preferredWidth: Sizes.px(18) }
+                        // The handle: the whole row drags, this says so.
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "⠿"
+                            color: Colors.textDim
+                            font.pixelSize: Sizes.text(14)
+                            Layout.leftMargin: rowItem.isSection ? 0 : Sizes.px(18)
+                        }
 
                         CheckBox {
                             objectName: "shownBox"
@@ -354,14 +514,23 @@ Dialog {
                         }
 
                         Image {
-                            visible: !rowItem.isSection
+                            visible: !rowItem.isSection && !rowItem.isSeparator
                             source: rowItem.isSection || !rowItem.row.iconSource ? ""
                                     : Colors.tint(rowItem.row.iconSource, Colors.textDim)
                             sourceSize: Qt.size(Sizes.px(16), Sizes.px(16))
                         }
 
+                        // A separator shows as the line it is.
+                        Rectangle {
+                            visible: rowItem.isSeparator
+                            Layout.preferredWidth: Sizes.px(120)
+                            Layout.preferredHeight: Sizes.px(1)
+                            color: rowItem.row.hidden ? Colors.border : Colors.textDim
+                        }
+
                         Text {
                             textFormat: Text.PlainText
+                            visible: !rowItem.isSeparator
                             text: rowItem.rowName
                             color: rowItem.row.hidden ? Colors.textDim : Colors.text
                             font.pixelSize: rowItem.isSection ? Sizes.text(13) : Sizes.text(13)
@@ -400,6 +569,7 @@ Dialog {
                         }
                         ToolButton {
                             objectName: "editButton"
+                            visible: !rowItem.isSeparator
                             text: rowItem.isSection ? qsTr("Rename") : qsTr("Edit")
                             font.pixelSize: Sizes.text(11)
                             onClicked: rowItem.isSection ? sectionEditor.edit(rowItem.row) : entryEditor.edit(rowItem.row)
@@ -443,6 +613,14 @@ Dialog {
                 objectName: "addSearch"
                 text: qsTr("Add Saved Search…")
                 onClicked: entryEditor.create("search")
+            }
+            Button {
+                objectName: "addSeparator"
+                text: qsTr("Add Separator Line")
+                onClicked: root.addSeparator()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("A line under the chosen row; drag it where you want it")
+                ToolTip.delay: 600
             }
             CheckBox {
                 objectName: "headersBox"

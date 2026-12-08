@@ -212,17 +212,19 @@ bool SidebarConfig::parse(const QByteArray &text, SidebarConfig *out, QString *e
                 const toml::table *t = item.as_table();
                 if (!t)
                     fail(&item, QStringLiteral("entries are written as [[entry]]"));
-                rejectUnknownKeys(*t, { "match", "path", "search", "name", "icon", "section", "hidden", "pinned",
-                                        "text", "type", "changed", "subfolders" },
+                rejectUnknownKeys(*t, { "match", "path", "search", "separator", "name", "icon", "section", "hidden",
+                                        "pinned", "text", "type", "changed", "subfolders" },
                                   QStringLiteral(" in an [[entry]]"));
                 SidebarEntry e;
                 e.line = lineOf(item);
                 e.match = getString(*t, "match").trimmed();
                 e.path = getString(*t, "path").trimmed();
                 e.search = getString(*t, "search").trimmed();
-                if (int(!e.match.isEmpty()) + int(!e.path.isEmpty()) + int(!e.search.isEmpty()) != 1)
+                e.separator = getBool(*t, "separator");
+                if (int(!e.match.isEmpty()) + int(!e.path.isEmpty()) + int(!e.search.isEmpty()) + int(e.separator) != 1)
                     fail(&item, QStringLiteral("an [[entry]] needs one of match = \"…\" (to change an entry), "
-                                               "path = \"…\" (to add a folder) or search = \"…\" (a saved search)"));
+                                               "path = \"…\" (to add a folder), search = \"…\" (a saved search) "
+                                               "or separator = true (a line)"));
                 if (!e.path.isEmpty() && !looksLikeLocation(e.path))
                     fail(t->get("path"), QStringLiteral("path should be a full folder path, such as \"~/Work\""));
                 if (!e.search.isEmpty() && !looksLikeLocation(e.search))
@@ -348,7 +350,14 @@ QByteArray SidebarConfig::templateText()
         "#   name = \"Drive photos this week\"\n"
         "#   type = \"pictures\"\n"
         "#   changed = \"week\"\n"
-        "#   section = \"cloud\"\n");
+        "#   section = \"cloud\"\n"
+        "#\n"
+        "# A separator line between entries (pin it to put it in place):\n"
+        "#\n"
+        "#   [[entry]]\n"
+        "#   separator = true\n"
+        "#   section = \"places\"\n"
+        "#   pinned = true\n");
 }
 
 bool sidebarMatches(const QString &match, const SidebarPlace &place)
@@ -395,6 +404,8 @@ QVariantMap SidebarConfig::toMap() const
             m.insert(QStringLiteral("match"), e.match);
         if (!e.path.isEmpty())
             m.insert(QStringLiteral("path"), e.path);
+        if (e.separator)
+            m.insert(QStringLiteral("separator"), true);
         if (!e.search.isEmpty()) {
             m.insert(QStringLiteral("search"), e.search);
             m.insert(QStringLiteral("text"), e.text);
@@ -427,6 +438,8 @@ SidebarConfig SidebarConfig::fromMap(const QVariantMap &map)
         e.match = m.value(QStringLiteral("match")).toString().trimmed();
         e.path = m.value(QStringLiteral("path")).toString().trimmed();
         e.search = m.value(QStringLiteral("search")).toString().trimmed();
+        e.separator = m.value(QStringLiteral("separator")).toBool() && e.match.isEmpty() && e.path.isEmpty()
+                      && e.search.isEmpty();
         e.name = m.value(QStringLiteral("name")).toString().trimmed();
         e.icon = m.value(QStringLiteral("icon")).toString().trimmed();
         e.section = m.value(QStringLiteral("section")).toString().trimmed();
@@ -492,7 +505,9 @@ QByteArray SidebarConfig::render() const
             out += "path = " + quoted(e.path) + '\n';
         if (!e.search.isEmpty())
             out += "search = " + quoted(e.search) + '\n';
-        if (!e.name.isEmpty())
+        if (e.separator)
+            out += "separator = true\n";
+        if (!e.name.isEmpty() && !e.separator)
             out += "name = " + quoted(e.name) + '\n';
         if (!e.search.isEmpty()) {
             if (!e.text.isEmpty())
@@ -504,7 +519,7 @@ QByteArray SidebarConfig::render() const
             if (!e.subfolders)
                 out += "subfolders = false\n";
         }
-        if (!e.icon.isEmpty())
+        if (!e.icon.isEmpty() && !e.separator)
             out += "icon = " + quoted(e.icon) + '\n';
         if (!e.section.isEmpty())
             out += "section = " + quoted(e.section) + '\n';
@@ -694,6 +709,9 @@ QVariantList SidebarLayout::arrange(const QVariantMap &draft, QObject *modelObje
                                                                  { QStringLiteral("type"), e->type },
                                                                  { QStringLiteral("changed"), e->changed },
                                                                  { QStringLiteral("subfolders"), e->subfolders } });
+            } else if (e && e->separator) {
+                type = QStringLiteral("separator");
+                defaultName = QStringLiteral("Separator line");
             } else if (e && !e->path.isEmpty()) {
                 type = QStringLiteral("folder");
                 location = normalLocation(e->path);
@@ -705,11 +723,11 @@ QVariantList SidebarLayout::arrange(const QVariantMap &draft, QObject *modelObje
                 m.insert(QStringLiteral("match"), e->match);
                 iconSource = iconUrl(QStringLiteral("folder-symbolic,folder"));
             }
-            if (e && !e->icon.isEmpty())
+            if (e && !e->icon.isEmpty() && !e->separator)
                 iconSource = iconUrl(e->icon);
             m.insert(QStringLiteral("type"), type);
             m.insert(QStringLiteral("defaultName"), defaultName);
-            m.insert(QStringLiteral("name"), e && !e->name.isEmpty() ? e->name : defaultName);
+            m.insert(QStringLiteral("name"), e && !e->name.isEmpty() && !e->separator ? e->name : defaultName);
             m.insert(QStringLiteral("location"), location);
             m.insert(QStringLiteral("iconSource"), iconSource);
             m.insert(QStringLiteral("defaultSection"), defaultSection);
@@ -839,7 +857,7 @@ QList<SidebarRow> arrangeSidebar(const SidebarConfig &config, const QList<Sideba
     }
     for (int i = 0; i < config.entries.size(); ++i) {
         const SidebarEntry &e = config.entries.at(i);
-        const bool own = !e.path.isEmpty() || !e.search.isEmpty();
+        const bool own = !e.path.isEmpty() || !e.search.isEmpty() || e.separator;
         const bool missing = all && !own && !used.contains(i);
         if ((!own && !missing) || (e.hidden && !all))
             continue;
@@ -848,6 +866,7 @@ QList<SidebarRow> arrangeSidebar(const SidebarConfig &config, const QList<Sideba
         row.hidden = e.hidden;
         row.missing = missing;
         row.key = missing ? QStringLiteral("missing|") + e.match
+                : e.separator ? QStringLiteral("separator|")   // several: told apart by addRow
                 : e.search.isEmpty() ? QStringLiteral("custom|") + normalLocation(e.path)
                                      : QStringLiteral("search|") + normalLocation(e.search) + QLatin1Char('|') + e.name;
         row.group = e.section.isEmpty() ? QStringLiteral("places") : e.section;
@@ -941,6 +960,7 @@ QVariant SidebarModel::data(const QModelIndex &index, int role) const
     case GroupRole: return row.group;
     case FoldedRole: return sectionInfo(row.group).value(QStringLiteral("folded")).toBool();
     case CustomRole: return row.sourceRow < 0;
+    case SeparatorRole: return row.sourceRow < 0 && entry && entry->separator;
     case SearchRole:
         if (!entry || entry->search.isEmpty() || row.sourceRow >= 0)
             return QVariantMap();
@@ -952,16 +972,23 @@ QVariant SidebarModel::data(const QModelIndex &index, int role) const
     default: break;
     }
     const QByteArray name = m_sourceRoles.key(role);
-    if (entry && name == "name" && !entry->name.isEmpty())
+    if (entry && !entry->separator && name == "name" && !entry->name.isEmpty())
         return entry->name;
-    if (entry && name == "iconSource" && !entry->icon.isEmpty())
+    if (entry && !entry->separator && name == "iconSource" && !entry->icon.isEmpty())
         return iconUrl(entry->icon);
     if (row.sourceRow >= 0)
         return m_source ? m_source->index(row.sourceRow, 0).data(role) : QVariant();
 
-    // The owner's own folder.
+    // The owner's own folder, saved search or separator line.
     if (!entry)
         return {};
+    if (entry->separator) {
+        if (name == "section")
+            return QStringLiteral("Custom");
+        if (name == "mountable" || name == "ejectable" || name == "placeholder")
+            return false;
+        return name == "name" || name == "location" || name == "iconSource" ? QVariant(QString()) : QVariant();
+    }
     if (name == "name")
         return entry->name.isEmpty() ? QFileInfo(normalLocation(entry->path)).fileName() : entry->name;
     const bool search = !entry->search.isEmpty();
@@ -984,6 +1011,7 @@ QHash<int, QByteArray> SidebarModel::roleNames() const
     names.insert(FoldedRole, "folded");
     names.insert(CustomRole, "custom");
     names.insert(SearchRole, "search");
+    names.insert(SeparatorRole, "separator");
     return names;
 }
 

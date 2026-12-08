@@ -245,6 +245,7 @@ Rectangle {
             required property int sourceRow
             required property bool folded
             required property var search
+            required property bool separator // crow-files: a line from sidebar.toml, not a place
             readonly property bool savedSearch: search && search.folder !== undefined
 
             // The placeholder sits in the Bookmarks section but has no line
@@ -259,7 +260,7 @@ Rectangle {
             // The New Bookmark placeholder exists only to be dropped on.
             // Reordering takes no file drops, so nothing transfers or gets
             // bookmarked by accident.
-            readonly property bool droppable: !root.picker && !root.reorderMode && !savedSearch // crow-files
+            readonly property bool droppable: !root.picker && !root.reorderMode && !savedSearch && !separator // crow-files
                                               && (placeholder
                                               || (location !== ""
                                                   && location !== "recent:///"
@@ -269,7 +270,7 @@ Rectangle {
             // own x, so the 6px inset on each side lives on the view instead.
             width: list.width
             visible: !(root.picker && location === "trash:///") && !folded
-            height: visible ? Sizes.px(30) : 0
+            height: !visible ? 0 : separator ? Sizes.px(11) : Sizes.px(30) // crow-files
             // Only the bookmarks are live while reordering.
             opacity: root.reorderMode && !bookmark ? 0.4 : 1
 
@@ -324,8 +325,21 @@ Rectangle {
                 }
             }
 
+            // crow-files: a separator line (sidebar.toml), drawn like the
+            // hairline between unnamed sections.
+            Rectangle {
+                objectName: "crowSidebarSeparator"
+                visible: row.separator
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
+                width: row.width - Sizes.px(16)
+                height: Sizes.px(1)
+                color: Colors.border
+            }
+
             Rectangle {
                 id: tile
+                visible: !row.separator // crow-files
 
                 // Outlined while a drag hovers it, and for every bookmark in
                 // reorder mode; the placeholder keeps its own quiet border.
@@ -469,8 +483,9 @@ Rectangle {
                 anchors.fill: parent
                 anchors.rightMargin: row.ejectable ? Sizes.px(24) : 0
                 // The placeholder is a drop target only; a click does nothing.
-                enabled: !row.placeholder
-                hoverEnabled: !row.placeholder
+                // crow-files: nor does a separator line.
+                enabled: !row.placeholder && !row.separator
+                hoverEnabled: !row.placeholder && !row.separator
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                 pressAndHoldInterval: Settings.bookmarkHoldSeconds * 1000
                 drag.target: row.held ? tile : undefined

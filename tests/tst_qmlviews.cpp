@@ -2351,6 +2351,86 @@ void TestQmlViews::crowSidebarEditorDoneWhen()
     call(editor, "resetAll");
     save();
     QTRY_COMPARE(shown(), original);
+
+    // Dragging (owner, 2026-12-08): a new heading, then Trash dragged under
+    // it with the mouse; a separator line under Home; Bookmarks' heading
+    // dragged to the top takes its section along.
+    open();
+    call(sectionEditor, "create");
+    field("sectionName")->setProperty("text", QStringLiteral("Mine"));
+    call(sectionEditor, "accept2");
+    QCOMPARE(rows().first().toMap().value("title").toString(), QStringLiteral("Mine"));
+    QQuickItem *rowList = qobject_cast<QQuickItem *>(field("sidebarEditorRows"));
+    QVERIFY(rowList);
+    const auto editorRow = [&](const QString &name) -> QQuickItem * {
+        QQuickItem *found = nullptr;
+        const std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+            if (item->objectName() == QLatin1String("sidebarEditorRow") && item->property("rowName").toString() == name)
+                found = item;
+            for (QQuickItem *c : item->childItems())
+                walk(c);
+        };
+        walk(rowList);
+        return found;
+    };
+    QTRY_VERIFY(editorRow("Trash") && editorRow("Mine"));
+    window->requestActivate();
+    QTRY_VERIFY(window->isActive());
+    {
+        QQuickItem *trash = editorRow("Trash");
+        QQuickItem *mine = editorRow("Mine");
+        // Grab it in the middle (clear of the tick box and buttons), drop it
+        // on the lower half of the heading.
+        const QPoint from = trash->mapToScene(QPointF(trash->width() * 0.45, trash->height() / 2)).toPoint();
+        const QPoint to = mine->mapToScene(QPointF(mine->width() * 0.45, mine->height() * 0.8)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+        for (int i = 1; i <= 8; ++i)
+            QTest::mouseMove(window, from + (to - from) * i / 8);
+        QTRY_VERIFY(field("sidebarEditorDropLine")->property("visible").toBool());
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+    }
+    QTRY_COMPARE(rowNamed("Trash").toMap().value("section").toString(), QStringLiteral("mine"));
+    QCOMPARE(rows().at(1).toMap().value("name").toString(), QStringLiteral("Trash"));
+    QVERIFY(!field("sidebarEditorDropLine")->property("visible").toBool());
+    // A separator under Home.
+    editor->setProperty("selectedRow", crowList(editor->property("rows")).indexOf(rowNamed("Home")));
+    call(editor, "addSeparator");
+    QCOMPARE(rowNamed("Home").toMap().value("section").toString(), QStringLiteral("places"));
+    {
+        const QVariantList r = rows();
+        const int home = r.indexOf(rowNamed("Home"));
+        QCOMPARE(r.at(home + 1).toMap().value("type").toString(), QStringLiteral("separator"));
+    }
+    // Bookmarks' heading dropped above Mine's (gap 0).
+    {
+        const int at = rows().indexOf(rowNamed("Bookmarks", "section"));
+        QVariant ret;
+        QVERIFY(QMetaObject::invokeMethod(editor, "dropAt", Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, at), Q_ARG(QVariant, 0)));
+    }
+    QCOMPARE(rows().first().toMap().value("title").toString(), QStringLiteral("Bookmarks"));
+    save();
+    // The real sidebar: Bookmarks first, then Trash under Mine, then Home
+    // and a separator line ("") before Recent.
+    QTRY_VERIFY(shown().indexOf("Trash") >= 0 && shown().indexOf("Trash") < shown().indexOf("Home"));
+    const QStringList now = shown();
+    QVERIFY(now.indexOf("Downloads") < now.indexOf("Trash"));
+    QCOMPARE(now.at(now.indexOf("Home") + 1), QString());
+    QCOMPARE(now.at(now.indexOf("Home") + 2), QStringLiteral("Recent"));
+    // Every row has the line; only the separator's shows.
+    int lines = 0;
+    const std::function<void(QQuickItem *)> countLines = [&](QQuickItem *item) {
+        if (item->objectName() == QLatin1String("crowSidebarSeparator") && item->isVisible())
+            ++lines;
+        for (QQuickItem *c : item->childItems())
+            countLines(c);
+    };
+    countLines(sidebar);
+    QCOMPARE(lines, 1);
+
+    open();
+    call(editor, "resetAll");
+    save();
+    QTRY_COMPARE(shown(), original);
 }
 
 // crow-files: phase 4's "Done when", through the editor: a built-in item

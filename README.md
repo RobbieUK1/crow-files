@@ -114,9 +114,11 @@ credit for it belongs to its author. Crow Files adds the features below.
 - **Entries** can be renamed, given another icon, moved between sections,
   pinned or hidden, including automatic ones such as drives.
 - **Your own folders and saved searches**, for example "pictures changed
-  this week".
+  this week", and **separator lines** between entries.
 - **A built-in editor:** main menu → **Edit Sidebar…**, or edit
-  `sidebar.toml` by hand.
+  `sidebar.toml` by hand. Drag any row where you want it: an entry goes
+  under the heading above where you drop it, and dragging a heading takes
+  its whole section along.
 - **Hover over any entry with a status mark** to read its details.
 
 ### Preferences, settings and version
