@@ -161,6 +161,7 @@ add_library(crow_app STATIC
     app/AppHealth.cpp
     app/AppHealth.h
     app/ThumbHandoff.cpp
+    app/PortalTheme.cpp
     app/ThumbHandoff.h
     app/FolderMemory.cpp
     app/FolderMemory.h

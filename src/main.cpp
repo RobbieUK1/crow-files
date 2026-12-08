@@ -13,6 +13,7 @@
 #include "SystemTheme.h"
 #include "ThumbnailProvider.h"
 #include "ThumbHandoff.h" // crow-files
+#include "PortalTheme.h" // crow-files
 
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -176,7 +177,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    const QString setAsideTheme = crow::avoidPortalThemeWait(argc, argv); // crow-files: no login deadlock
     QGuiApplication app(argc, argv);
+    crow::applySetAsideTheme(setAsideTheme); // crow-files
     crow::installThumbnailHandoff(); // crow-files: Drive/NAS thumbnails via crow-thumbd
     app.setApplicationName(QStringLiteral("omanta"));
     app.setApplicationDisplayName(QStringLiteral("Crow Files")); // crow-files: fork name

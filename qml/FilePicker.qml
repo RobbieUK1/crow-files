@@ -34,7 +34,9 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
     // Choice id → chosen value, seeded from the request.
     property var choiceState: ({})
     property bool answered: false
-    property bool showPreview: true
+    // crow-files: off unless switched on with the panel button, and remembered
+    // (settings.toml picker_preview); with it, three columns crowd the window.
+    readonly property bool showPreview: Platform.crowAppearance ? Platform.crowAppearance.pickerPreview : false
     property bool searchOpen: false
 
     readonly property string folder: pane.path
@@ -599,7 +601,7 @@ ApplicationWindow { // crow-files: was Window; passes the zoomed font to every c
                     glyph: "view-sidebar"
                     tip: qsTr("Preview")
                     active: root.showPreview
-                    onTriggered: root.showPreview = !root.showPreview
+                    onTriggered: if (Platform.crowAppearance) Platform.crowAppearance.pickerPreview = !root.showPreview // crow-files
                 }
 
                 ToolbarButton {

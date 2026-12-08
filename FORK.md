@@ -17,7 +17,7 @@ separately and never conflict with upstream merges.
 
 | File | Why |
 | --- | --- |
-| `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off |
+| `src/main.cpp` | Display name "Crow Files" (internal app name stays `omanta`); one line installing the Drive/NAS thumbnail hand-off; two lines around `QGuiApplication` (`crow/app/PortalTheme`): the file chooser doesn't load a Qt theme that waits on the portal at start-up (login deadlock, 2026-12-08) |
 | `qml/Main.qml` (menu editor) | Phase 4 step 3: an "Edit Menus…" item in the main menu, `openMenuEditor()` and one `MenuEditorDialog` |
 | `qml/Main.qml` (command confirm) | `crowRunCommand` takes an entry's own `confirmMessage` / `confirmButton` (GitHub's Make Public…); the dialog has objectName `crowCommandConfirm` for tests; an entry with `ask` first asks for text in one `crowAskPrompt` (`PromptDialog`; GitHub's Rename on GitHub…), passed on as the context's `input` |
 | `qml/Main.qml` (sidebar editor) | Phase 5 step 3: an "Edit Sidebar…" item in the main menu, `openSidebarEditor()` and one `CrowSidebarEditor`; phase 6: Preferences' editor buttons open them |
@@ -30,7 +30,7 @@ separately and never conflict with upstream merges.
 | `packaging/omanta.desktop` | Launcher name "Crow Files" (file name and `Exec` unchanged) |
 | `packaging/PKGBUILD` | Package `crow-files`, builds from this checkout, `provides`/`conflicts` omanta; `github-cli` optional (phase 7); `pkgver` starts from Crow Files' own version (`CROW_VERSION` in `crow/CMakeLists.txt`), not omanta's |
 | `LICENSE` | Adds the Crow Files copyright line beside omanta's |
-| `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts, a `CrowOverlay` and the resizable sidebar, as in `Main.qml`; sizes converted to size tokens |
+| `qml/FilePicker.qml` | `ApplicationWindow`, the zoom shortcuts, a `CrowOverlay` and the resizable sidebar, as in `Main.qml`; sizes converted to size tokens; the preview panel follows settings.toml `picker_preview` (off by default, owner 2026-12-08) |
 | `qml/Colors.qml` | `radius` and `rowHeight` are size tokens; OLED mode makes `window` and `chrome` true black (dark themes only) |
 | `qml/PreferencesDialog.qml` | An "OLED Black Backgrounds" switch under Appearance (with its caption), kept in step with hand edits; sizes converted to size tokens; `CrowPreferences` at the end, and a `crowEditorRequested` signal for its editor buttons |
 | `qml/Tab.qml` | `crowSelection()`: the selected rows' paths, folder flags and types, for menus.toml conditions; phase 7: whether each is a GitHub stand-in or project (`crowGithubKind`, from the row's icon marks) |

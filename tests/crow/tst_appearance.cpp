@@ -64,11 +64,20 @@ private Q_SLOTS:
         QVERIFY(!AppearanceValues::parse("[appearance]\noled = \"yes\"\n", &kept, &error));
         QVERIFY2(error.contains(QStringLiteral("oled")), qPrintable(error));
 
+        // The file chooser's preview: off unless switched on (owner, 2026-12-08).
+        QVERIFY(AppearanceValues::parse("[appearance]\n", &v, &error));
+        QVERIFY(!v.pickerPreview);
+        QVERIFY(AppearanceValues::parse("[appearance]\npicker_preview = true\n", &v, &error));
+        QVERIFY(v.pickerPreview);
+        QVERIFY(!AppearanceValues::parse("[appearance]\npicker_preview = 1\n", &kept, &error));
+        QVERIFY2(error.contains(QStringLiteral("picker_preview")), qPrintable(error));
+
         // What the app writes reads back the same.
         AppearanceValues round;
         v.zoomPercent = 230;
         v.sidebarWidth = 333;
         v.oled = true;
+        v.pickerPreview = true;
         QVERIFY(AppearanceValues::parse(v.render(), &round, &error));
         QCOMPARE(round, v);
     }

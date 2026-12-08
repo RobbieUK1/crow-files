@@ -24,6 +24,7 @@ struct AppearanceValues
     int zoomPercent = 100;
     int sidebarWidth = 200; // px at 100% zoom
     bool oled = false;      // true-black backgrounds over the Omarchy theme
+    bool pickerPreview = false; // the file chooser's preview panel (off: owner, 2026-12-08)
 
     bool operator==(const AppearanceValues &) const = default;
 
@@ -46,6 +47,8 @@ class Appearance : public QObject
     Q_PROPERTY(int defaultSidebarWidth READ defaultSidebarWidth CONSTANT)
     // OLED mode: the theme's colours, with true-black backgrounds.
     Q_PROPERTY(bool oled READ oled WRITE setOled NOTIFY oledChanged)
+    // The file chooser's preview panel: off unless switched on there (remembered).
+    Q_PROPERTY(bool pickerPreview READ pickerPreview WRITE setPickerPreview NOTIFY pickerPreviewChanged)
 
 public:
     static constexpr int kMinZoom = 50;
@@ -70,6 +73,8 @@ public:
     void setSidebarWidth(int width);
     bool oled() const { return m_values.oled; }
     void setOled(bool oled);
+    bool pickerPreview() const { return m_values.pickerPreview; }
+    void setPickerPreview(bool on);
 
     void setZoomPercent(int percent);
     Q_INVOKABLE void zoomIn() { setZoomPercent(snapped(zoomPercent()) + kZoomStep); }
@@ -84,6 +89,7 @@ Q_SIGNALS:
     void zoomChanged();
     void sidebarWidthChanged();
     void oledChanged();
+    void pickerPreviewChanged();
     void problemChanged();
 
 private:

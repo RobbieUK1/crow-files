@@ -51,7 +51,7 @@ bool AppearanceValues::parse(const QByteArray &text, AppearanceValues *out, QStr
             const toml::table *appearance = node->as_table();
             if (!appearance)
                 fail(node, QStringLiteral("\"appearance\" should be a section: [appearance]"));
-            rejectUnknownKeys(*appearance, { "zoom", "sidebar_width", "oled" }, QStringLiteral(" in [appearance]"));
+            rejectUnknownKeys(*appearance, { "zoom", "sidebar_width", "oled", "picker_preview" }, QStringLiteral(" in [appearance]"));
             if (const toml::node *zoom = appearance->get("zoom")) {
                 const auto v = zoom->value_exact<int64_t>();
                 if (!v || *v < Appearance::kMinZoom || *v > Appearance::kMaxZoom)
@@ -73,6 +73,12 @@ bool AppearanceValues::parse(const QByteArray &text, AppearanceValues *out, QStr
                 if (!v)
                     fail(oled, QStringLiteral("oled should be true or false"));
                 values.oled = *v;
+            }
+            if (const toml::node *preview = appearance->get("picker_preview")) {
+                const auto v = preview->value_exact<bool>();
+                if (!v)
+                    fail(preview, QStringLiteral("picker_preview should be true or false"));
+                values.pickerPreview = *v;
             }
         }
     } catch (const toml::parse_error &e) {
@@ -105,11 +111,16 @@ QByteArray AppearanceValues::render() const
                "\n"
                "# OLED mode: keep the Omarchy theme's colours but make the backgrounds\n"
                "# true black. true or false.\n"
-               "oled = %4\n")
+               "oled = %4\n"
+               "\n"
+               "# The file chooser's preview panel (Open dialogs of other apps): the\n"
+               "# panel button there switches it. true or false.\n"
+               "picker_preview = %5\n")
         .arg(zoomPercent)
         .arg(sidebarWidth)
         .arg(Appearance::kDefaultSidebar)
         .arg(oled ? QStringLiteral("true") : QStringLiteral("false"))
+        .arg(pickerPreview ? QStringLiteral("true") : QStringLiteral("false"))
         .toUtf8();
 }
 
@@ -184,6 +195,8 @@ void Appearance::load()
             Q_EMIT sidebarWidthChanged();
         if (values.oled != before.oled)
             Q_EMIT oledChanged();
+        if (values.pickerPreview != before.pickerPreview)
+            Q_EMIT pickerPreviewChanged();
         Q_EMIT changed();
     }
 }
@@ -224,6 +237,16 @@ void Appearance::setOled(bool oled)
         return;
     m_values.oled = oled;
     Q_EMIT oledChanged();
+    Q_EMIT changed();
+    m_saveTimer.start();
+}
+
+void Appearance::setPickerPreview(bool on)
+{
+    if (on == m_values.pickerPreview)
+        return;
+    m_values.pickerPreview = on;
+    Q_EMIT pickerPreviewChanged();
     Q_EMIT changed();
     m_saveTimer.start();
 }
